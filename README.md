@@ -1,290 +1,126 @@
-# pdf2llm — PDF を LLM が読める Markdown に変換する
+# pdf2llm
 
-画像を扱えない LLM / エージェントに PDF の中身を渡すためのツールです。
-**本文・表・画像の中の文字**をすべてテキストに落とします。
+PDF と draw.io の内容を、画像を扱えない AI にも渡せる **Markdown** と **JSON** に変換します。一般文書、表、スキャン、技術資料が対象です。図面では、AWS のサービスアイコンの照合と、図形や矢印に基づく接続候補の抽出も行います。
 
-- **ブラウザ版**（依存資産の事前配置後は静的ファイルのみ。GitHub Pages 対応）
-- **Node CLI**（ブラウザ版と同じコアを共有）
-- **Python CLI**（poppler + tesseract 版。npm 不要）
+**[ブラウザで使う](https://rbtnn.github.io/pdf2llm/)** · [動作検証と制約](docs/verification.md) · [依存資産](THIRD_PARTY.md)
 
-PDF はどこにも送信しません。処理はすべて手元（ブラウザ / ローカル）で完結します。LLM・GPU・外部推論サービスは不要です。AWS 専用ではなく一般文書の変換が基本です。
+- ファイルはブラウザ内またはローカル CLI で処理します。LLM、外部推論 API、GPU は不要です。
+- OCR は Tesseract の日本語・英語の学習済みデータを使用します。生成 AI に説明文や設定値を作らせる機能はありません。
+- 出力はテキストだけで読めます。図の表現にはノード一覧、接続一覧、Mermaid を併用します。**Terraform や AWS 設定は生成しません。**
 
-## オフラインで使う（ブラウザ / Node）
+## ブラウザ版
 
-```bash
-cd pdf2llm
-npm ci                     # 配布準備時のみ。Node 24 推奨。postinstall で site/vendor/ を作成
-npm run prepare-site       # postinstall を無効化した場合や資産の再生成時のみ
-python3 -m http.server --bind 127.0.0.1 -d site 8000
+1. [変換画面](https://rbtnn.github.io/pdf2llm/) を開き、PDF または図面をドロップします。複数ファイルは順番に処理します。
+2. 「解析結果を図で確認」で文書の読み順や、原図と推定した接続を見比べます。図面ごとに番号が振られ、Markdown と対応します。
+3. Markdown をコピーするか、`.md` / `.json` を保存します。画面の長文プレビューが省略されても、ダウンロードには全体が入ります。
+
+パスワード付き PDF はパスワードを入力して実行します。プレビューで再度求められた場合は上部のパスワード欄を使ってください。英語の資料は OCR 言語を「英語」にすると処理が軽くなります。
+
+### 外部ネットワークなしで使う
+
+公開ページを閲覧する場合、アプリや OCR データの読み込みには GitHub Pages への通信が必要です。完全に切り離すなら、あらかじめ [ソース ZIP](https://github.com/rbtnn/pdf2llm/archive/refs/heads/main.zip) を取得し、**展開した `site/` 一式**を端末にコピーしてください。`site/vendor/` も必要です。ブラウザ版では npm のインストールも CDN も不要です。
+
+リポジトリのルートで以下を実行し、`http://127.0.0.1:8000/` を開きます。
+
+```sh
+python3 -m http.server 8000 --bind 127.0.0.1 -d site
 ```
 
-`http://127.0.0.1:8000/` を開きます。ブラウザ版は **生成済みの site/ を丸ごと** 別端末にコピーできます。Node 版は同じ OS・CPU 用の `node_modules/` と `site/vendor/lang/` も必要です。ネット接続が必要なのは npm パッケージの取得時だけです。
+最新の Chromium 系ブラウザを推奨します。ES Modules と Worker を使うため `file://` で直接開く方法はサポートしません。ローカル配信中も PDF はサーバーにアップロードされません。
 
-## 図面の読み取り（ブラウザ / Node）
+## Node CLI
 
-- `.drawio` / `.drawio.xml`（非圧縮 XML・圧縮済みシート）を直接変換。一般のフローチャートにも対応。AWS 固有の図形 ID だけを辞書でサービス名に展開します。単に本文に AWS サービス名があるだけでは AWS 構成図を生成しません。
-- PDF の Subject または `.drawio` / `.xml` / `.mxfile` 添付に編集データがある場合は、**本文を置き換えず付録**に追加。PDF の表示と異なる情報や他シートが含まれ得ます。PDF のページ範囲を指定した場合は付録を生成しません。
-- ノード、明示的な親子関係、矢印、線のラベルを表と Mermaid で出力。Mermaid は接続の概略で、所属は表を参照します。JSON は PDF なら `diagrams`、直接入力なら `pages[].diagram` に元の ID を保持します。図の ID や矢印は実リソース数・通信許可を保証しません。
-- 通常のタグ付き PDF は `Figure` の代替テキストを原文として出力。画像 OCR 時は配置座標 `pages[].images[].boxes`（左上原点 pt）を記録します。
-- **制約**: 編集用 XML のない画像・ベクター図のアイコン照合や矢印の自動復元は未対応。OCR は文字のみであり、サービスの位置・接続を推測しません。Python 版は従来の PDF 変換のみです。
+Node.js 24 推奨。最初に `npm ci` で依存を取得します。切り離した環境には同じ OS / CPU 用の `node_modules/` とこのリポジトリ一式を用意してください。
 
----
+```sh
+npm ci
+node node/cli.mjs document.pdf                       # document.md
+node node/cli.mjs --json -o output/ reports/         # ディレクトリ一括
+node node/cli.mjs --pages 2-5,9 --lang eng input.pdf
+node node/cli.mjs --password-file password.txt protected.pdf
+node node/cli.mjs -o - tests/two-zones.drawio        # サンプルを標準出力へ
+node node/cli.mjs --json --remove-margins manual.pdf
+node node/cli.mjs --no-diagrams --ocr never text.pdf
+```
 
-## できること
+同じ実行の中で出力先が重複した場合は後続をエラーにします。**以前の実行で作成した同名のファイルは上書き**します。必要に応じて `-o` で空のディレクトリを指定してください。標準出力 `-o -` は Markdown のみです。CLI では元ファイルの絶対パスを含むので、外部に渡す前に確認してください。
 
-| 入力 | 出力 |
+| オプション | 動作 |
 | --- | --- |
-| テキストレイヤー（デジタル PDF） | 文字の座標から行・段落を再構成して Markdown に |
-| 表 | 行 × 列の格子に並べ直して GFM テーブル（`\| a \| b \|`）に |
-| 画像だけのページ（スキャン PDF） | ページを画像化 → OCR（日本語 + 英語）して本文に |
-| 本文中の図版・グラフ | 画像を切り出して OCR し、`> 引用` で「画像内テキスト」として添える |
-| 暗号化 PDF | パスワードを指定して変換 |
-| 出力 | Markdown（`.md`）＋ JSON（ページごとの表・画像情報。CLI は `--json`） |
+| `--json` / `--json-dir <dir>` | Markdown に加え JSON を出力 / JSON の保存先 |
+| `--pages 1-3,7` | PDF のページまたは draw.io のシートを選択（1 始まり） |
+| `--ocr auto` | テキストのないページを OCR。本文中の画像は別に処理 |
+| `--ocr always` | ページ全体を OCR。照合用に元の文字も残す |
+| `--ocr never` | ページ・画像両方の OCR を無効化 |
+| `--no-images` | 本文中の画像の OCR を停止。スキャンのページ OCR とは独立 |
+| `--ocr-all-images` | 本文と重なる大画像も OCR |
+| `--max-ocr-images 40` | 文書内の画像 OCR 試行上限。省略数を Markdown に記載 |
+| `--lang eng+jpn` | 言語。追加言語は `PDF2LLM_TESSDATA` に必要な全言語の `.traineddata.gz` を配置 |
+| `--dpi 300` / `--psm 3` / `--min-conf 40` | ページの描画解像度 / 分割モード / 語の信頼度しきい値 |
+| `--no-tables` | 表の構造復元を停止 |
+| `--no-diagrams` | PDF の推定図と埋め込み編集データ付録を停止。図の代替テキストは残す |
+| `--remove-margins` | 3 ページ以上かつ選択ページの 70% 以上に共通する独立した端のブロックを Markdown から省略。原文は JSON に保持 |
+| `-v` / `--help` | 進捗 / ヘルプ |
 
-ページは `## ページ N` で区切られます。OCR したページは `## ページ N (画像から OCR)` になります。
+## 読み取りのしくみ
 
-### 出力イメージ
+### 一般文書・表
 
-```
-## ページ 16
+PDF.js の文字を左上原点の座標に変換し、行や段落を再構成します。本文サイズとの差を使った見出し候補、等幅フォントのコードブロック、連続した空白帯による二段・三段組みの分割に対応します。表は罫線の交点を優先し、罫線がない場合は文字の整列を調べます。単純な表は GFM、結合を検出した表は HTML で出力します。認識した範囲を原本と照合してください。
 
-...
+### 図と AWS アーキテクチャ
 
-| 方法 | 説明 | 例 |
+| 情報源 | 出力 | 注意 |
 | --- | --- | --- |
-| ホスト名ルーティング | 各サービスをホスト名として公開します。 | billing.api.example.com |
-| パスルーティング | 各サービスをパスとして公開します。 | api.example.com/billing |
+| `.drawio` / `.drawio.xml` | シート、明示的な親子関係、線の両端・矢印・ラベル・線種 | 図面上のグループは AWS の実際の所属とは限りません |
+| `.drawio.png` / `.drawio.svg` | 編集用 XML が埋め込まれている場合に復元 | 通常の PNG / SVG 単体の変換ではありません |
+| PDF の件名や添付の draw.io XML | 文書の付録として出力 | 表示と異なる情報や他シートが含まれることがあります。ページ指定時は付録を省略 |
+| タグ付き PDF の `Figure` | 代替テキストを原文として保持 | リンクの説明とは区別 |
+| PDF のベクター図 | 矩形、線分、矢印、ラベルから構造を推定 | 座標、線の重なり、グループに依存 |
+| 画像・スキャン | OCR、色付きサービスアイコン、枠、主に縦横の接続線を解析 | 画像 OCR を有効にしてください。実際の接続があっても抜けることがあります |
 
-### 画像内テキスト (p.27, 890x108px)
-> Circuit breaker
->         x    CLOSED
+AWS と無関係な図ではサービス名を文章から補いません。アイコン辞書には AWS 公式サービスアイコンの特徴量を使います。同じアイコンが複数回配置されていても別の図形として扱います。類似度は認識確率ではありません。図の個数を本番のインスタンス数と見なしたり、矢印からポート番号・IAM 権限・通信許可を補ったりしません。
+
+図の例（[サンプル](tests/architecture.drawio)）:
+
+```mermaid
+flowchart TD
+  subgraph N1["N1 VPC 10.0.0.0/16"]
+    N2["N2 Amazon EC2 Web Server"]
+    N3["N3 Amazon RDS PostgreSQL"]
+  end
+  N2 -.->|"TCP:5432"| N3
 ```
 
----
+**AI に渡す前に**、添付情報・OCR の数値・矢印・表のセル対応を確認してください。推定図は候補であり、原本より優先できる根拠ではありません。凡例の意味や写真の内容は生成しません。
 
-## 1. ブラウザ版（GitHub Pages / クライアントサイド JS）
+### JSON の主な項目
 
-資産配置後の `site/` が公開用の一式です。静的ホスティングに置くだけで動きます。
+- `pages[].blocks`: 本文・見出し・コード・段組みなど。`bbox` は左上原点の `[left, top, right, bottom]`（pt）。
+- `pages[].tables`: `rows`, `markdown`, `bbox`。罫線による表には `cells` と `rowspan`, `colspan` も含みます。
+- `pages[].images`: 画像のピクセル寸法、配置 `boxes`、OCR、近くにある図番号付きキャプション、重複・省略理由。
+- `pages[].figureAlt`, `pages[].ocr`, `pages[].warnings`: 図の説明原文、OCR 品質情報、処理上の注意。
+- `pages[].graphs`: 推定したノードと接続。`kind` は `vector` または `raster`。座標系は各 `viewport` に対応し、画像内は px。`imageIndex` はページ内の `images` の添字。
+- `pages[].diagram`: 直接入力した draw.io のシート。`diagrams`: PDF から取得した編集用の付録。Markdown の N1 等は図ごとの表示用 ID です。JSON は元 ID を保持します。
 
-```
-pdf2llm/site/
-├── index.html      画面
-├── app.js          UI（ドロップ → 変換 → コピー / .md / .json 保存）
-├── style.css
-└── lib/
-    ├── core.js         レイアウト解析の本体（純粋関数）
-    ├── convert.js      ページ走査・Markdown 組み立て（Node と共有）
-    ├── pdftext.js      pdf.js から単語ボックス・画像を取り出す
-    ├── raster.js       画像 → canvas 変換・ハッシュ
-    └── env-browser.js  ブラウザ用アダプタ（pdf.js / tesseract.js を同一サイトから読む）
-```
+## Python CLI（軽量版）
 
-### 使い方
+Poppler と Tesseract を使う独立した PDF 変換版です。本文、空白に基づく表、画像 OCR に対応します。**図面解析・AWS 照合・新しいレイアウト処理にはブラウザまたは Node を使用してください。** JSON の形式も異なります。
 
-1. 上記のローカル HTTP サーバ等で開く（`file://` は不可）
-2. PDF をドラッグ＆ドロップ（複数可）
-3. 結果を確認して「コピー」/「.md を保存」/「JSON を保存」
-
-オプション: OCR（自動 / 常に / 使わない）、OCR 言語（日+英 / 日 / 英）、ページ範囲、パスワード、
-表の整形、画像 OCR の有無。
-
-暗号化 PDF は「パスワードが必要です」と表示されるので、パスワード欄に入力して「再実行」します。
-
-### GitHub Pages への公開
-
-同梱のワークフロー `.github/workflows/pages-pdf2llm.yml` が `pdf2llm/site` をそのまま公開します。
-
-1. リポジトリの **Settings → Pages → Source** で **GitHub Actions** を選ぶ
-2. `main` に push（または Actions から手動実行）
-
-公開 URL は `https://<user>.github.io/<repo>/` になり、`pdf2llm/site` の中身がルートに出ます。
-サイト内は相対パスだけで書いているので、サブパス配信でもそのまま動きます。
-
-### 読み込むライブラリ（ローカル配置・バージョン固定）
-
-- [pdf.js](https://mozilla.github.io/pdf.js/) 6.5.438（`pdf.min.mjs` / `pdf.worker.min.mjs` / cmaps / wasm）
-- [tesseract.js](https://tesseract.js.org/) 7.0.0（言語データは tessdata の jpn / eng を取得）
-
-worker・WASM・言語データも `site/vendor/` から取得します。Node で追加言語を使う場合は、使用言語すべての `<言語>.traineddata.gz` を置いたディレクトリを `PDF2LLM_TESSDATA` に指定します。
-
----
-
-## 2. Node CLI
-
-ブラウザ版と同じ `site/lib/*` のコアを使います。
-
-```bash
-cd pdf2llm
-npm install
-
-# 自作の構成図サンプルを標準出力に表示
-node node/cli.mjs -o - tests/architecture.drawio
-
-# 単一ファイル（同じ場所に .md が出る）
-node node/cli.mjs document.pdf
-
-# 出力先を指定 / ディレクトリ一括
-node node/cli.mjs -o text/ pdfs/
-node node/cli.mjs -o text/ *.pdf
-
-# パスワード付き PDF
-node node/cli.mjs --password-file password.txt document.pdf
-
-# ページ範囲・JSON も出力・進捗表示
-node node/cli.mjs --pages 3-5 --json -v big.pdf
-
-# テキストレイヤーがあっても強制的に OCR
-node node/cli.mjs --ocr always scan.pdf
-
-# 標準出力へ
-node node/cli.mjs -o - doc.pdf | less
+```sh
+# Alpine の例
+apk add --no-cache poppler-utils poppler-data tesseract-ocr tesseract-ocr-data-jpn tesseract-ocr-data-eng
+python3 pdf2llm.py --json -o output/ document.pdf
+python3 pdf2llm.py --ocr never --pages 1-3 document.pdf
 ```
 
-主なオプション:
+## 開発・公開
 
-| オプション | 説明 |
-| --- | --- |
-| `-o, --out <dir>` | 出力ディレクトリ（`-` で標準出力） |
-| `--json`, `--json-dir <dir>` | JSON も出力 |
-| `--password`, `--password-file` | PDF のパスワード |
-| `--pages 1-5,9` | ページ範囲 |
-| `--ocr auto\|always\|never` | OCR の使い方（既定 `auto`） |
-| `--lang eng+jpn` / `--dpi 300` / `--psm 3` / `--min-conf 40` | OCR 設定 |
-| `--no-tables` / `--no-images` | 表の再構成 / 画像 OCR を無効化 |
-| `--ocr-all-images` | ページ全体を覆う画像も OCR |
-| `--max-ocr-images 40` | 画像 OCR の上限 |
-
-依存パッケージ:
-
-- `pdfjs-dist`（テキスト抽出・ページ描画）
-- `tesseract.js`（OCR）
-- `@napi-rs/canvas`（ページ描画用。未インストールなら OCR をスキップ）
-
----
-
-## 3. Python CLI（poppler + tesseract 版・npm 不要）
-
-サーバや素の Alpine など、Node のパッケージを入れられない環境向けです。
-
-```bash
-apk add --no-cache poppler-utils poppler-data tesseract-ocr tesseract-ocr-data-jpn
-
-python3 pdf2llm.py document.pdf                  # -> document.md
-python3 pdf2llm.py -o text/ --pages 1-20 scans/  # ディレクトリでも可
-python3 pdf2llm.py --password-file pw.txt a.pdf
-python3 pdf2llm.py --json -o text/ doc.pdf       # .md と .json
-python3 pdf2llm.py --no-images --ocr never doc.pdf
+```sh
+npm ci
+npm test                          # 自作 PDF を生成し、単体・統合・Node CLI テストを実行
+CHROMIUM_PATH=/usr/bin/chromium npm run test:browser
+npm run prepare-site              # npm ci 時にも実行。静的資産とルートの HTML を再生成
 ```
 
-Node 版と同じ考え方（座標ベースの行・段落・表の再構成、画像 OCR、重複画像の 1 回処理）を
-Python で実装したものです。出力はほぼ同じ形式です。
-
----
-
-## 仕組み
-
-### 1. テキストレイヤー → 単語ボックス
-
-- ブラウザ / Node: pdf.js の `getTextContent()` の各アイテムを、文字数で座標を按分して単語に分割
-- Python: `pdftotext -bbox` の単語ボックスを利用
-- どちらも **ページ左上が原点・単位は pt** の `{x0, y0, x1, y1, text}` に揃える
-
-### 2. 行・段落の再構成（`site/lib/core.js`）
-
-- ベースラインが近い単語をまとめて「行」に
-- 縦の空きが大きいところで「ブロック」に分割
-- 座標の空き（gap）から空白の有無を推定して文字を連結する
-  - 日本語は詰める（PDF の寄せ由来の空きを空白にしない）
-  - 英語などは空きで空白を入れる
-  - 意図的に大きく空いていれば空白を複数入れて列構造を保つ
-  - `= + − ・` などの記号が境界なら、元の空白を残す
-  - 1 文字ずつ置かれた CJK（表の縦書きラベル・見出し）は詰める
-
-### 3. 表の再構成
-
-1. ブロック内で「1 語も被っていない縦の帯」を求め、それを列の境界にする
-2. 行 × 列の格子に単語を割り当てる
-3. **検証**してダメなら表にせずテキストにフォールバックする
-   - 列ごとにセルの左端（または右端）が揃っていること
-   - 2 行以上が 2 セル以上を持っていること
-   - 記号だけの列（`•` など）は表ではなく箇条書きとみなす
-
-この「無理に表にしない」判定のおかげで、帳票の破線や箇条書きを誤って表にしません。
-
-### 4. OCR
-
-- テキストレイヤーが無いページ（または `--ocr always`）は `pdftoppm` / pdf.js で描画して tesseract
-- OCR 結果は座標つき（TSV）で受け取り、同じ手順で行・段落・表を再構成
-- OCR が数字を全角・丸付き数字（`①②⑤`）に誤認識した場合は正規化する
-- 罫線を `|` `_` と誤認識しただけの語は捨てる
-- 図版などの小画像は 2〜3 倍に拡大してから OCR（精度が上がる）
-- 本文中の画像は `page.objs` から取り出し、内容ハッシュで重複を判定して 1 回だけ処理
-
----
-
-## 検証
-
-```bash
-cd pdf2llm
-
-# フィクスチャ作成（スキャン PDF 相当を生成）
-node tests/make-fixtures.mjs
-
-# draw.io / PDF 統合テスト + Node CLI 回帰テスト
-npm test
-
-# ブラウザ版の E2E（playwright-core + Chromium。必要なら CHROMIUM_PATH を指定）
-node tests/browser-check.mjs
-```
-
-確認している内容:
-
-- テキスト抽出（チェック仕様書の箇条書き・記号付きの式）
-- 表の再構成（列名・単価・数量）
-- OCR ページ（スキャン PDF 相当）
-- 本文中の図版の OCR
-- 箇条書きを表にしないこと
-- 暗号化 PDF（誤パスワード → 再入力で成功）
-- JSON 出力
-
----
-
-## 既知の限界
-
-- **OCR の精度は元の解像度とフォント次第**です。小さな文字（帳票の 8pt など）や図の中の文字は誤認識します
-  （例: `0.25` → `0.②⑤` のような誤り。数字は正規化しますが完全ではありません）
-- スキャンした帳票の表は、列の対応が崩れて **表にならずレイアウト文字にフォールバック** することがあります。
-  その場合は「桁を空白で合わせたテキスト」として出力されます（誤った対応付けをするよりは安全なため）
-- 数式・縦書き・複雑な段組み・回り込みは完全には再現しません
-- 表の検出は座標のヒューリスティックです。列がずれた特殊なレイアウトは取りこぼすことがあります
-- ページの回転（Rotate 90 など）は座標変換で概ね追随しますが、完全ではありません
-
----
-
-## ディレクトリ構成
-
-```
-pdf2llm/
-├── README.md
-├── package.json            Node CLI / テスト用
-├── pdf2llm.py              Python CLI（poppler 版）
-├── site/                   ブラウザ版（GitHub Pages にそのまま公開）
-│   ├── index.html
-│   ├── app.js
-│   ├── style.css
-│   └── lib/{core,convert,pdftext,raster,env-browser}.js
-├── node/
-│   ├── cli.mjs             Node CLI
-│   └── env-node.js         Node 用アダプタ
-└── tests/
-    ├── make-fixtures.mjs   スキャン PDF 相当のフィクスチャ生成
-    ├── run.mjs             Node CLI の回帰テスト
-    ├── browser-check.mjs   ブラウザ版の E2E
-    └── fixtures/           生成済みフィクスチャ
-```
-
-## ライセンス・依存
-
-- pdf.js (Apache-2.0)、tesseract.js (Apache-2.0)、@napi-rs/canvas (MIT)
-- poppler（GPL、Python CLI が利用）、tesseract（Apache-2.0）
-- 言語データ: `jpn.traineddata` / `eng.traineddata`（tessdata）
+GitHub Pages は `main` の `/ (root)` から配信します。画面の変更は `site/index.html` に行い、`npm run prepare-site` でルートの `index.html` に反映します。公開するファイルに文書・`.env`・一時ファイルを含めないでください。依存更新時は `site/vendor/` とライセンスも更新・確認してください。
