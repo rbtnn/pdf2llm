@@ -24,7 +24,7 @@ const start = performance.now();
 let pages = 0, ocr = 0, warnings = 0;
 if (mode === 'rust') {
   // Derive both variants from a single conversion, as for the other engines.
-  const run = spawnSync(rustBinary, ['-o', out('-raw'), inputs], {stdio:'inherit'});
+  const run = spawnSync(rustBinary, ['--ocr','never','--no-diagrams','--no-images','-o', out('-raw'), inputs], {stdio:'inherit'});
   if (run.status !== 0) throw run.error || Error('Rust conversion failed');
 } else if (mode === 'python') {
   const { fileURLToPath } = await import('node:url');

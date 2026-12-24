@@ -12,7 +12,7 @@ HERE = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
 parser.add_argument('corpus', type=Path, help='Path to opendataloader-bench/pdfs')
 parser.add_argument('--repeats', type=int, default=3)
-parser.add_argument('--rust', type=Path, default=HERE / 'rust/target/release/pdf2llm-rs')
+parser.add_argument('--rust', type=Path, default=HERE / 'rust/target/release/pdf2llm')
 args = parser.parse_args()
 if args.repeats < 1:
     parser.error('repeats must be positive')
@@ -23,8 +23,8 @@ if not expected:
 commands = [
     ('node', ['node', HERE/'node/cli.mjs', '--ocr', 'never', '--no-diagrams']),
     ('python', [sys.executable, HERE/'pdf2llm.py', '--ocr', 'never']),
-    ('rust', [args.rust.resolve()]),
-    ('rust-4', [args.rust.resolve(), '--jobs', '4']),
+    ('rust', [args.rust.resolve(), '--ocr', 'never', '--no-diagrams', '--no-images']),
+    ('rust-4', [args.rust.resolve(), '--ocr', 'never', '--no-diagrams', '--no-images', '--jobs', '4']),
 ]
 # Rotate invocation order. A fresh process for every engine and every repeat.
 with tempfile.TemporaryDirectory(prefix='pdf2llm-time-') as tmp:

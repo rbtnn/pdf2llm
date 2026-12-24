@@ -1,0 +1,167 @@
+{
+  "revision": "v0.2.0",
+  "opendataloader-bench": "7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109",
+  "linux": {
+    "node": {
+      "seconds": [
+        6.581849639303982,
+        6.6475965129211545,
+        6.522718924097717
+      ],
+      "median": 6.581849639303982
+    },
+    "python": {
+      "seconds": [
+        4.378949933685362,
+        4.374817663338035,
+        4.314905003178865
+      ],
+      "median": 4.374817663338035
+    },
+    "rust": {
+      "seconds": [
+        1.6406944720074534,
+        1.621900734025985,
+        1.609972775913775
+      ],
+      "median": 1.621900734025985
+    },
+    "rust-4": {
+      "seconds": [
+        0.9810920674353838,
+        0.9726306330412626,
+        0.9803554760292172
+      ],
+      "median": 0.9803554760292172
+    }
+  },
+  "windows_gnu": {
+    "jobs1": {
+      "seconds": [
+        6.782,
+        1.779,
+        1.727
+      ],
+      "median": 1.779
+    },
+    "jobs4": {
+      "seconds": [
+        0.623,
+        0.629,
+        0.607
+      ],
+      "median": 0.623
+    }
+  },
+  "linux_body": {
+    "score": {
+      "overall_mean": 0.7723231912307447,
+      "nid_mean": 0.9016572384685706,
+      "nid_s_mean": 0.9091917066773044,
+      "teds_mean": 0.5909473064955565,
+      "teds_s_mean": 0.6490689346671031,
+      "mhs_mean": 0.47591148184464677,
+      "mhs_s_mean": 0.5505726749885629
+    },
+    "nid_count": 200,
+    "teds_count": 42,
+    "mhs_count": 107,
+    "missing_predictions": 0
+  },
+  "linux_raw": {
+    "score": {
+      "overall_mean": 0.7573201217761111,
+      "nid_mean": 0.8933488822202372,
+      "nid_s_mean": 0.8970417363403972,
+      "teds_mean": 0.5909473064955565,
+      "teds_s_mean": 0.6490689346671031,
+      "mhs_mean": 0.44420927006897687,
+      "mhs_s_mean": 0.6652075621220755
+    },
+    "nid_count": 200,
+    "teds_count": 42,
+    "mhs_count": 107,
+    "missing_predictions": 0
+  },
+  "windows_gnu_body": {
+    "score": {
+      "overall_mean": 0.7723231912307447,
+      "nid_mean": 0.9016572384685706,
+      "nid_s_mean": 0.9091917066773044,
+      "teds_mean": 0.5909473064955565,
+      "teds_s_mean": 0.6490689346671031,
+      "mhs_mean": 0.47591148184464677,
+      "mhs_s_mean": 0.5505726749885629
+    },
+    "nid_count": 200,
+    "teds_count": 42,
+    "mhs_count": 107,
+    "missing_predictions": 0
+  },
+  "aws_sample": {
+    "12": {
+      "services": [
+        "AWS Lambda",
+        "Amazon API Gateway",
+        "Amazon ElastiCache",
+        "Amazon RDS"
+      ],
+      "candidate_edges": 1
+    },
+    "22": {
+      "services": [
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Secrets Manager",
+        "Amazon API Gateway",
+        "Amazon Cognito",
+        "Amazon DynamoDB",
+        "Amazon RDS"
+      ],
+      "candidate_edges": 8
+    },
+    "23": {
+      "services": [
+        "AWS Certificate Manager",
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Lambda",
+        "Amazon API Gateway",
+        "Amazon CloudFront",
+        "Amazon DynamoDB",
+        "Amazon ElastiCache",
+        "Amazon Simple Storage Service",
+        "Amazon Simple Storage Service"
+      ],
+      "candidate_edges": 10
+    },
+    "25": {
+      "services": [
+        "AWS Certificate Manager",
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Lambda",
+        "Amazon API Gateway",
+        "Amazon CloudFront",
+        "Amazon Cognito",
+        "Amazon DynamoDB",
+        "Amazon Route 53"
+      ],
+      "candidate_edges": 8
+    },
+    "27": {
+      "services": [
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Lambda",
+        "AWS Lambda",
+        "Amazon API Gateway",
+        "Amazon API Gateway",
+        "Amazon API Gateway"
+      ],
+      "candidate_edges": 4
+    }
+  }
+}

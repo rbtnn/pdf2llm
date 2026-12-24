@@ -1,5 +1,9 @@
 # PDF 200文書のベンチマーク
 
+**[現行 Rust 版（v0.2.0）の測定結果](native.md)** · [測定値 JSON](native.json)
+
+以下の表は、比較のために残した **旧版 v0.1.0（Poppler 使用）** の結果です。v0.2.0 以降の Rust CLI は PDFOxide と RTen で動作し、Poppler 等の外部コマンドを呼び出しません。
+
 [opendataloader-bench の固定版](https://github.com/opendataloader-project/opendataloader-bench/tree/7af1d8f4d0c09f51ea1a5c6ba5f66e993286d109) の PDF、正解、評価コードを使用。上流の公式ランキングではなく、同一ホストでの独自測定です。文書・正解・予測本文は同梱していません。[集計データ](results.json) に各回の所要時間と全指標を記録しました。
 
 ## 通常の CLI で Markdown を保存する時間
@@ -33,7 +37,7 @@ Rust 1並列と4並列は各回、全ファイルで出力がバイト単位で�
 
 ## 再現手順
 
-測定環境: Linux x86_64、AMD Ryzen 9 6900HX（16論理CPU）、Node 24.24.0、Python 3.14.11、Rust 1.96.1 release、Poppler 25.12.0。Node / Python 版は `2a21e29`。Rust はこのディレクトリと同じリビジョンの `rust/`。`pdfinfo`、`pdftotext`、`pdfimages`、`pdftoppm`、`pdftohtml`、CMap データを用意します。
+測定環境: Linux x86_64、AMD Ryzen 9 6900HX（16論理CPU）、Node 24.24.0、Python 3.14.11、Rust 1.96.1 release、Poppler 25.12.0。Node / Python 版は `2a21e29`、旧 Rust 版は `73cd303`。下記は現行版用の手順です。旧結果を再現する場合は `73cd303` のベンチマーク手順と旧バイナリを使用してください。Python も比較する場合のみ `pdfinfo`、`pdftotext`、`pdfimages`、`pdftoppm` と CMap データを用意します。
 
 ```sh
 # pdf2llm のルート。B は書き込み可能な未使用の作業用ディレクトリを指定
@@ -45,7 +49,7 @@ python3 -m venv "$B/venv"
 npm ci
 cargo build --release --locked --manifest-path rust/Cargo.toml
 for mode in fast standard full python rust; do
-  node bench/run.mjs "$B" "$mode" rust/target/release/pdf2llm-rs || exit 1
+  node bench/run.mjs "$B" "$mode" rust/target/release/pdf2llm || exit 1
   for suffix in '' '-raw'; do
     "$B/venv/bin/python" "$B/src/evaluator.py" --ground-truth-dir "$B/ground-truth/markdown" \
       --prediction-root "$B/prediction" --engine "pdf2llm-$mode$suffix" --log-level WARNING || exit 1
