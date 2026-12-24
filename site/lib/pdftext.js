@@ -27,6 +27,7 @@ export async function extractWords(page, pdfjs) {
     if (typeof str !== 'string' || !str.trim()) continue;
     // viewport 変換を合成して、回転・平行移動込みの座標を得る
     const m = pdfjs.Util.transform(tf, item.transform);
+    const font = `${content.styles?.[item.fontName]?.fontFamily || ''} ${item.fontName}`;
     const originX = m[4];
     const originY = m[5];
     const dirLen = Math.hypot(m[0], m[1]) || 1;
@@ -58,6 +59,9 @@ export async function extractWords(page, pdfjs) {
         x1: Math.max(...xs),
         y1: Math.max(...ys),
         text: str.slice(i, j),
+        fontSize: height,
+        mono: /monospace|courier|consolas|menlo/i.test(font),
+        bold: /bold|black|heavy/i.test(font),
       });
       i = j;
     }
@@ -69,6 +73,7 @@ export async function extractWords(page, pdfjs) {
 export async function renderPageToCanvas(page, dpi, createCanvas) {
   const scale = dpi / 72;
   const viewport = page.getViewport({ scale });
+  if (viewport.width * viewport.height > 40_000_000) throw new Error('描画サイズが大きすぎます。DPI を下げてください');
   const canvas = createCanvas(Math.ceil(viewport.width), Math.ceil(viewport.height));
   const ctx = canvas.getContext('2d');
   ctx.fillStyle = '#ffffff';

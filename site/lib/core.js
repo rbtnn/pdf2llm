@@ -406,6 +406,7 @@ export function ocrWordsFromTsv(tsv, scale, minConf = 40) {
       y0: top * scale,
       x1: (left + width) * scale,
       y1: (top + height) * scale,
+      confidence: conf,
       text: normalizeOcrText(text),
     });
   }
