@@ -6,7 +6,7 @@
 import path from 'node:path';
 import { DOMParser } from '@xmldom/xmldom';
 import { createRequire } from 'node:module';
-import { extractWords as extractWordsShared, renderPageToCanvas, extractPageImages } from '../site/lib/pdftext.js';
+import { extractGeometry, extractWords as extractWordsShared, renderPageToCanvas, extractPageImages } from '../site/lib/pdftext.js';
 import { canvasFromPdfImage, hashCanvas, resizeCanvas } from '../site/lib/raster.js';
 
 const require = createRequire(import.meta.url);
@@ -85,6 +85,7 @@ export function createNodeEnv({ onProgress, onWarn, ocrProgress, lang = 'jpn+eng
     DOMParser,
     progress: onProgress,
     warn: onWarn,
+    geometry: page => extractGeometry(page, pdfjs),
     async extractWords(page) {
       return extractWordsShared(page, pdfjs);
     },

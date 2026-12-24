@@ -8,7 +8,7 @@
  * PDF はブラウザから一切外部へ送信しない。すべて端末内で処理する。
  */
 
-import { extractWords, renderPageToCanvas, extractPageImages } from './pdftext.js';
+import { extractGeometry, extractWords, renderPageToCanvas, extractPageImages } from './pdftext.js';
 import { canvasFromPdfImage, hashCanvas, resizeCanvas } from './raster.js';
 
 const VENDOR = new URL('../vendor/', import.meta.url).href;
@@ -95,6 +95,7 @@ export function createBrowserEnv({ onProgress, onWarn, lang = 'jpn+eng' } = {}) 
   return {
     progress: onProgress,
     warn: onWarn,
+    geometry: async page => extractGeometry(page, await getPdfjs()),
     async extractWords(page) {
       const pdfjs = await getPdfjs();
       return extractWords(page, pdfjs);

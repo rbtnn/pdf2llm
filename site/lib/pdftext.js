@@ -5,6 +5,12 @@
  * 文字数から座標を按分して語に分割する。座標は「ページ左上が原点・単位 pt」。
  */
 
+import { walkGraphics, vectorGeometry } from './graphics.js';
+
+export async function extractGeometry(page, pdfjs) {
+  return vectorGeometry(await page.getOperatorList(), page.getViewport({ scale: 1 }).transform, pdfjs);
+}
+
 function isSpace(ch) {
   return ch === ' ' || ch === '\t' || ch === '\u3000' || ch === '\u00a0';
 }
@@ -93,30 +99,21 @@ function getPageObject(page, id, timeoutMs = 3000) {
 
 /** 画素数ではなく PDF の単位正方形を表示座標へ変換。同じ画像の配置もすべて残す。 */
 export function imagePlacements(ops, viewport, OPS, transform) {
-  const placements = new Map(), stack = [];
-  let matrix = viewport;
+  const placements = new Map();
   function add(key, [a, b, c, d, x, y]) {
     if (!placements.has(key)) placements.set(key, []);
     const xs = [x, x+a, x+c, x+a+c], ys = [y, y+b, y+d, y+b+d];
     const box = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
     placements.get(key).push(box.map(n => Math.round(n * 10) / 10));
   }
-  for (let i = 0; i < ops.fnArray.length; i++) {
-    const op = ops.fnArray[i], args = ops.argsArray[i];
-    if (op === OPS.save || op === OPS.paintFormXObjectBegin) {
-      stack.push(matrix);
-      if (op === OPS.paintFormXObjectBegin && args[0]) matrix = transform(matrix, args[0]);
-    } else if (op === OPS.restore || op === OPS.paintFormXObjectEnd) {
-      matrix = stack.pop() || viewport;
-    } else if (op === OPS.transform) {
-      matrix = transform(matrix, args);
-    } else if (op === OPS.paintImageXObjectRepeat) {
+  walkGraphics(ops, viewport, OPS, transform, (op, args, { matrix }) => {
+    if (op === OPS.paintImageXObjectRepeat) {
       const [id, sx, sy, points] = args;
       for (let j = 0; j < points.length; j += 2) add(id, transform(matrix, [sx, 0, 0, sy, points[j], points[j+1]]));
     } else if (op === OPS.paintImageXObject || op === OPS.paintInlineImageXObject || op === OPS.paintJpegXObject) {
       add(args[0], matrix);
     }
-  }
+  });
   return placements;
 }
 
@@ -125,10 +122,11 @@ export function imagePlacements(ops, viewport, OPS, transform) {
  * 画像オブジェクトを解決させるため、先にページを 1 回描画する。
  */
 export async function extractPageImages(page, pdfjs, renderCanvas) {
-  await renderCanvas(page, 96); // 画像オブジェクトを解決させる（低解像度で十分）
   const OPS = pdfjs.OPS;
   const ops = await page.getOperatorList();
   const placements = imagePlacements(ops, page.getViewport({ scale: 1 }).transform, OPS, pdfjs.Util.transform);
+  if (!placements.size) return [];
+  await renderCanvas(page, 96);
   const out = [];
   for (const [key, boxes] of placements) {
     const img = typeof key === 'string' ? await getPageObject(page, key) : key;
