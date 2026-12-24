@@ -38,7 +38,7 @@ export function detectIcons(pixels) {
       [first,second]=[...candidates].sort((a,b)=>b[1]-a[1]);
     }
     // A tie between two services is not evidence for either one.
-    if (!first || first[1]<.78 || first[1]-(second?.[1]||0)<.055) continue;
+    if (!first || first[1]<.82 || first[1]-(second?.[1]||0)<.055) continue;
     icons.push({ bbox, service:first[0], similarity:+first[1].toFixed(3), evidence:'tile-match' });
   }
   return icons;
