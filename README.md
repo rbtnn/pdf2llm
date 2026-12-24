@@ -1,6 +1,6 @@
 # pdf2llm
 
-PDF と draw.io の内容を、画像を扱えない AI にも渡せる **Markdown** と **JSON** に変換します。一般文書、表、スキャン、技術資料が対象です。図面では、AWS のサービスアイコンの照合と、図形や矢印に基づく接続候補の抽出も行います。
+PDF・PNG・JPEG・draw.io の内容を、画像を扱えない AI にも渡せる **Markdown** と **JSON** に変換します。一般文書、表、スキャン、技術資料が対象です。図面では、AWS のサービスアイコンの照合と、図形や矢印に基づく接続候補の抽出も行います。
 
 **[ブラウザで使う](https://rbtnn.github.io/pdf2llm/)** · [動作検証と制約](docs/verification.md) · [依存資産](THIRD_PARTY.md)
 
@@ -10,7 +10,7 @@ PDF と draw.io の内容を、画像を扱えない AI にも渡せる **Markdo
 
 ## ブラウザ版
 
-1. [変換画面](https://rbtnn.github.io/pdf2llm/) を開き、PDF または図面をドロップします。複数ファイルは順番に処理します。
+1. [変換画面](https://rbtnn.github.io/pdf2llm/) を開き、PDF、画像（`.png` / `.jpg` / `.jpeg`）または図面をドロップします。複数ファイルは順番に処理します。
 2. 「解析結果を図で確認」で文書の読み順や、原図と推定した接続を見比べます。図面ごとに番号が振られ、Markdown と対応します。
 3. Markdown をコピーするか、`.md` / `.json` を保存します。画面の長文プレビューが省略されても、ダウンロードには全体が入ります。
 
@@ -35,6 +35,7 @@ Node.js 24 推奨。最初に `npm ci` で依存を取得します。切り離�
 ```sh
 npm ci
 node node/cli.mjs document.pdf                       # document.md
+node node/cli.mjs --json diagram.png photo.jpg       # 画像を直接 OCR・図面解析
 node node/cli.mjs --json -o output/ reports/         # ディレクトリ一括
 node node/cli.mjs --pages 2-5,9 --lang eng input.pdf
 node node/cli.mjs --password-file password.txt protected.pdf
@@ -73,7 +74,8 @@ PDF.js の文字を左上原点の座標に変換し、行や段落を再構成�
 | 情報源 | 出力 | 注意 |
 | --- | --- | --- |
 | `.drawio` / `.drawio.xml` | シート、明示的な親子関係、線の両端・矢印・ラベル・線種 | 図面上のグループは AWS の実際の所属とは限りません |
-| `.drawio.png` / `.drawio.svg` | 編集用 XML が埋め込まれている場合に復元 | 通常の PNG / SVG 単体の変換ではありません |
+| `.png` / `.jpg` / `.jpeg` | 画像1枚を1ページとして OCR・表・図形解析 | JSON の座標は px。画像の OCR は `--ocr never` で停止。`--no-images` は PDF 内の画像向け |
+| `.drawio.png` / `.drawio.svg` | 編集用 XML を優先。通常の `.png` でも XML を検出 | 編集データのない PNG は画像として処理。PNG の見た目だけを OCR する場合は `--no-diagrams` |
 | PDF の件名や添付の draw.io XML | 文書の付録として出力 | 表示と異なる情報や他シートが含まれることがあります。ページ指定時は付録を省略 |
 | タグ付き PDF の `Figure` | 代替テキストを原文として保持 | リンクの説明とは区別 |
 | PDF のベクター図 | 矩形、線分、矢印、ラベルから構造を推定 | 座標、線の重なり、グループに依存 |
@@ -105,12 +107,12 @@ flowchart TD
 
 ## Python CLI（軽量版）
 
-Poppler と Tesseract を使う独立した PDF 変換版です。本文、空白に基づく表、画像 OCR に対応します。**図面解析・AWS 照合・新しいレイアウト処理にはブラウザまたは Node を使用してください。** JSON の形式も異なります。
+Poppler と Tesseract を使う独立した変換版です。PNG / JPEG 単体は Tesseract のみで直接 OCR できます。本文、空白に基づく表、画像 OCR に対応します。**図面解析・AWS 照合・新しいレイアウト処理にはブラウザまたは Node を使用してください。** JSON の形式も異なります。
 
 ```sh
 # Alpine の例
 apk add --no-cache poppler-utils poppler-data tesseract-ocr tesseract-ocr-data-jpn tesseract-ocr-data-eng
-python3 pdf2llm.py --json -o output/ document.pdf
+python3 pdf2llm.py --json -o output/ document.pdf photo.jpeg
 python3 pdf2llm.py --ocr never --pages 1-3 document.pdf
 ```
 

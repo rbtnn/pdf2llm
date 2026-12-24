@@ -284,7 +284,7 @@ def extract_text_pages(pdf: str, password: str | None, first=None, last=None):
 # --------------------------------------------------------------------------- #
 
 
-def ocr_words(image: str, lang: str, psm: int, min_conf: float, dpi: int):
+def ocr_words(image: str, lang: str, psm: int, min_conf: float, dpi: int, dimensions=None):
     """tesseract の TSV 出力から単語と座標を得る（座標は pt に変換）。"""
     cmd = ["tesseract", image, "stdout", "-l", lang, "--psm", str(psm), "tsv"]
     rc, out, err = run(cmd, check=False)
@@ -294,6 +294,8 @@ def ocr_words(image: str, lang: str, psm: int, min_conf: float, dpi: int):
     words = []
     reader = csv.DictReader(out.splitlines(), delimiter="\t")
     for rec in reader:
+        if dimensions is not None and rec.get('level') == '1':
+            dimensions[:] = [int(rec['width']), int(rec['height'])]
         if rec.get("level") != "5":
             continue
         text = (rec.get("text") or "").strip()
@@ -576,6 +578,27 @@ def layout_page(words, page_w: float, page_h: float, want_tables=True, cjk_gap=0
 # --------------------------------------------------------------------------- #
 
 
+IMAGE_TYPES = {'.png', '.jpg', '.jpeg'}
+
+
+def convert_image(path, lang, psm, min_conf, tables, ocr_mode, first, last):
+    if (first is not None and first > 1) or (last is not None and last < 1):
+        raise PdfError('画像は1ページです。ページ範囲を確認してください')
+    if ocr_mode == 'never' or not have('tesseract'):
+        raise PdfError('Python 版で画像を読むには Tesseract と OCR の有効化が必要です')
+    dimensions = []
+    words = ocr_words(path, lang, psm, min_conf, 72, dimensions)
+    if not dimensions:
+        raise PdfError('画像を読み取れませんでした')
+    width, height = dimensions
+    text, found, _ = layout_page(words, width, height, want_tables=tables, cjk_gap=0.65)
+    md = '## ページ 1 (画像から OCR)\n\n' + (text or '_（テキストなし）_')
+    page = {'page': 1, 'input': 'image', 'source': 'ocr', 'width': width, 'height': height,
+            'unit': 'px', 'markdown': md, 'tables': found, 'images': []}
+    stats = {'ocr_pages': 1, 'text_pages': 0, 'tables': len(found), 'images': 0, 'ocr_images': 0}
+    return {'file': path, 'markdown': f'# {Path(path).name}\n\n{md}\n', 'pages': [page], 'stats': stats}
+
+
 def convert_pdf(
     pdf: str,
     password: str | None = None,
@@ -593,6 +616,8 @@ def convert_pdf(
     verbose: bool = False,
 ):
     pdf = os.path.abspath(pdf)
+    if Path(pdf).suffix.lower() in IMAGE_TYPES:
+        return convert_image(pdf, lang, psm, min_conf, tables, ocr_mode, first, last)
     stem = Path(pdf).stem
     info = pdfinfo(pdf, password)
     npages_total = int(info.get("Pages", "0") or 0)
@@ -776,7 +801,7 @@ def main(argv=None):
   pdf2llm --pages 3-5 doc.pdf          # ページ範囲指定
 """,
     )
-    ap.add_argument("inputs", nargs="*", help="PDF ファイル（複数可）またはディレクトリ")
+    ap.add_argument("inputs", nargs="*", help="PDF・PNG・JPEG ファイル（複数可）またはディレクトリ")
     ap.add_argument("-o", "--out", default=None, help="出力ディレクトリ（'-' で標準出力）")
     ap.add_argument("--password", default=None)
     ap.add_argument("--password-file", default=None)
@@ -808,13 +833,6 @@ def main(argv=None):
         ap.print_help()
         return 1
 
-    missing = [c for c in ("pdftotext", "pdfinfo", "pdfimages", "pdftoppm") if not have(c)]
-    if missing:
-        print(f"エラー: 次のコマンドが見つかりません: {', '.join(missing)}\n" \
-              "  Alpine: apk add poppler-utils poppler-data tesseract-ocr tesseract-ocr-data-jpn",
-              file=sys.stderr)
-        return 2
-
     password = args.password
     if args.password_file:
         password = Path(args.password_file).read_text(encoding="utf-8").strip()
@@ -825,14 +843,19 @@ def main(argv=None):
     for item in args.inputs:
         p = Path(item)
         if p.is_dir():
-            files.extend(sorted(p.rglob("*.pdf")))
+            files.extend(sorted(f for f in p.rglob('*') if f.is_file() and f.suffix.lower() in IMAGE_TYPES | {'.pdf'}))
         elif p.is_file():
             files.append(p)
         else:
             print(f"[warn] 見つかりません: {item}", file=sys.stderr)
     if not files:
-        print("エラー: 対象 PDF がありません", file=sys.stderr)
+        print('エラー: 対象ファイルがありません', file=sys.stderr)
         return 1
+    if any(f.suffix.lower() not in IMAGE_TYPES for f in files):
+        missing = [c for c in ('pdftotext', 'pdfinfo', 'pdfimages', 'pdftoppm') if not have(c)]
+        if missing:
+            print(f"エラー: 次のコマンドが見つかりません: {', '.join(missing)}", file=sys.stderr)
+            return 2
 
     out_dir = Path(args.out) if args.out and args.out != "-" else None
     if out_dir:
@@ -841,8 +864,15 @@ def main(argv=None):
         Path(args.json_dir).mkdir(parents=True, exist_ok=True)
 
     rc = 0
+    written = set()
     for f in files:
         try:
+            targets = {(out_dir or f.parent) / (f.stem + '.md')}
+            if args.json:
+                targets.add(Path(args.json_dir or out_dir or f.parent) / (f.stem + '.json'))
+            targets = {p.resolve() for p in targets}
+            if args.out != '-' and written.intersection(targets):
+                raise PdfError('同一バッチ内で出力先が重複します')
             res = convert_pdf(
                 str(f),
                 password=password,
@@ -872,6 +902,7 @@ def main(argv=None):
         target_dir.mkdir(parents=True, exist_ok=True)
         md_path = target_dir / (f.stem + ".md")
         md_path.write_text(res["markdown"], encoding="utf-8")
+        written.update(targets)
         print(
             f"{f} -> {md_path}  "
             f"(pages={len(res['pages'])}, tables={res['stats']['tables']}, "
