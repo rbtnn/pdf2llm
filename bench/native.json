@@ -163,5 +163,39 @@
       ],
       "candidate_edges": 4
     }
+  },
+  "windows_msvc_release": {
+    "sha256": "d606eb49e6618fbe8332b447142fad74989cd7832da450e0a4a0e2b951cfcf02",
+    "jobs1": {
+      "seconds": [
+        3.535,
+        1.24,
+        1.231
+      ],
+      "median": 1.24
+    },
+    "jobs4": {
+      "seconds": [
+        0.443,
+        0.419,
+        0.427
+      ],
+      "median": 0.427
+    }
+  },
+  "windows_msvc_body": {
+    "score": {
+      "overall_mean": 0.7723231912307447,
+      "nid_mean": 0.9016572384685706,
+      "nid_s_mean": 0.9091917066773044,
+      "teds_mean": 0.5909473064955565,
+      "teds_s_mean": 0.6490689346671031,
+      "mhs_mean": 0.47591148184464677,
+      "mhs_s_mean": 0.5505726749885629
+    },
+    "nid_count": 200,
+    "teds_count": 42,
+    "mhs_count": 107,
+    "missing_predictions": 0
   }
 }
