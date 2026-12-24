@@ -3,19 +3,18 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="PDF を LLM（テキストのみを扱う AI）が読める Markdown に変換するツール。本文・表・画像内の文字をすべてテキスト化。処理はすべてブラウザ内で完結します。" />
+    <meta name="description" content="PDF・draw.io を Markdown と JSON に変換。本文・表・画像内の文字・AWS 構成図をブラウザ内で解析します。" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:" />
-    <title>PDF / draw.io → LLM 向けテキスト変換</title>
+    <title>pdf2llm — PDF / draw.io → Markdown</title>
     <link rel="stylesheet" href="./style.css" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='sans-serif'%3EPDF%3C/text%3E%3C/svg%3E" />
   </head>
   <body>
     <header class="site-header">
       <div class="wrap">
-        <h1>PDF → LLM 向けテキスト変換</h1>
-        <p class="lead">
-          本文・表・画像の中の文字をすべてテキストにします。PDF はブラウザ内だけで処理し、どこにも送信しません。
-        </p>
+        <div class="brand"><h1>pdf2llm</h1><a href="https://github.com/rbtnn/pdf2llm" rel="noreferrer">GitHub ↗</a></div>
+        <p class="lead">PDF・draw.io を Markdown と JSON に変換します。本文・表・画像内の文字に加え、AWS 構成図の読み取りにも対応。</p>
+        <p class="privacy">ブラウザ内で処理します。ファイルのアップロードや生成 AI への送信はありません。</p>
       </div>
     </header>
 
@@ -33,7 +32,7 @@
         <label class="field">
           <span>OCR 言語</span>
           <select id="opt-lang">
-            <option value="jpn+eng" selected>日本語 + 英語</option>
+            <option value="eng+jpn" selected>日本語 + 英語</option>
             <option value="jpn">日本語</option>
             <option value="eng">英語</option>
           </select>
@@ -51,7 +50,9 @@
 
         <div class="checks">
           <label class="check"><input id="opt-tables" type="checkbox" checked /> 表を Markdown テーブルとして整形する</label>
-          <label class="check"><input id="opt-images" type="checkbox" checked /> 画像・図版の中の文字も OCR する</label>
+          <label class="check"><input id="opt-images" type="checkbox" checked /> 画像・図版も OCR する</label>
+          <label class="check"><input id="opt-diagrams" type="checkbox" checked /> PDF の図面・埋め込み draw.io を解析する</label>
+          <label class="check"><input id="opt-margins" type="checkbox" /> 繰り返すヘッダー・フッターを省く</label>
         </div>
       </section>
 
@@ -74,6 +75,7 @@
             <li>OCR は PDF の文字レイヤーではなく画像を見るため、小さな文字や図の中の文字は誤認識することがあります。精度を上げたいときは「常に OCR」ではなく「自動」のまま、該当ページを高解像度で再現した PDF を作って処理するのが確実です。</li>
             <li>成果物は Markdown ファイル（.md）と JSON（ページ単位の表・画像情報つき）です。JSON はこの画面の「JSON」ボタンから保存できます。</li>
             <li>draw.io 編集データのある PDF は図面を付録に出力します（ページ範囲指定時を除く）。図面の内容が PDF 本文と異なる場合があります。</li>
+            <li>図形・AWS アイコン・接続線の推定には誤りや抜けがあります。「解析結果を図で確認」から原図と比較してください。画像内の図の解析には画像 OCR を有効にします。</li>
             <li>暗号化 PDF はパスワードを入力してから「再実行」してください。</li>
           </ul>
         </div>
@@ -82,7 +84,7 @@
 
     <footer class="site-footer">
       <div class="wrap">
-        <p>クライアントサイドで完結する静的ツール（GitHub Pages などの静的ホスティングに置くだけ）です。</p>
+        <p>インターネットから切り離して使う場合は、<a href="https://github.com/rbtnn/pdf2llm#readme" rel="noreferrer">オフライン版の手順</a>をご覧ください。</p>
       </div>
     </footer>
 

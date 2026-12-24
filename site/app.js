@@ -9,6 +9,8 @@
 import { convertPdf, convertDrawio, buildDocument } from './lib/convert.js';
 import { createBrowserEnv, openDocument, setOcrLogger } from './lib/env-browser.js';
 
+import { mountPreview } from './lib/preview.js';
+
 const PREVIEW_CHARS = 40000;
 
 const $ = (id) => document.getElementById(id);
@@ -36,7 +38,6 @@ function el(tag, props = {}, ...children) {
     if (v === undefined || v === null || v === false) continue;
     if (k === 'class') node.className = v;
     else if (k === 'text') node.textContent = v;
-    else if (k === 'html') node.innerHTML = v;
     else if (k.startsWith('on')) node.addEventListener(k.slice(2), v);
     else node.setAttribute(k, v);
   }
@@ -52,6 +53,8 @@ function readOptions() {
     ocrMode: $('opt-ocr').value,
     tables: $('opt-tables').checked,
     images: $('opt-images').checked,
+    diagrams: $('opt-diagrams').checked,
+    removeMargins: $('opt-margins').checked,
     lang: $('opt-lang').value,
     pageRange: $('opt-pages').value.trim() || null,
   };
@@ -99,7 +102,8 @@ function createCard(file) {
   const pre = el('pre', { class: 'output' });
   const truncated = el('p', { class: 'truncated' });
   const retryArea = el('div', { class: 'retry' });
-  const body = el('div', { class: 'card-body' }, warn, pre, truncated, retryArea);
+  const preview = el('details', {class:'analysis-preview'});
+  const body = el('div', { class: 'card-body' }, warn, preview, pre, truncated, retryArea);
 
   const btnCopy = el('button', { class: 'btn', type: 'button', disabled: 'disabled' }, 'コピー');
   const btnMd = el('button', { class: 'btn', type: 'button', disabled: 'disabled' }, '.md を保存');
@@ -177,9 +181,11 @@ function createCard(file) {
     const s = result.stats;
     card.setState(
       'ok',
-      `完了: ${pageCount} ページ / 表 ${s.tables} 件 / OCR ページ ${s.ocrPages} / 画像 OCR ${s.ocrImages} 件`,
+      `完了: ${result.pages.length}/${pageCount} ページ / 表 ${s.tables} 件 / OCR ${s.ocrPages} ページ・画像 ${s.ocrImages} 件` +
+      (s.diagrams ? ` / draw.io ${s.diagrams} 図` : '') + (s.inferredDiagrams ? ` / 推定 ${s.inferredDiagrams} 図` : ''),
     );
     card.setProgress(1);
+    mountPreview(preview,file,result);
     pre.textContent = markdown.slice(0, PREVIEW_CHARS);
     truncated.textContent =
       markdown.length > PREVIEW_CHARS

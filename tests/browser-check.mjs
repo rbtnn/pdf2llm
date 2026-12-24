@@ -188,6 +188,21 @@ async function main() {
     await waitOk(5, 10000);
     md = (await outputs())[4] || '';
     check('draw.io: AWS と接続線', md.includes('Amazon EC2') && md.includes('TCP:5432'));
+    await page.locator('.card:nth-child(5) summary').click();
+    await page.waitForSelector('.card:nth-child(5) canvas:visible', {timeout:10000});
+    check('draw.io: プレビュー', await page.locator('.card:nth-child(5) .analysis-preview li').count() === 3);
+
+    await page.setInputFiles('#file', path.join(fixtures, 'vector.pdf'));
+    await waitOk(6, 20000);
+    md = (await outputs())[5] || '';
+    check('vector: 実線・破線とラベル', md.includes('（破線）HTTP:8080') && md.includes('Backend'));
+    const preview = page.locator('.card:nth-child(6) .analysis-preview');
+    await preview.locator('summary').click();
+    await page.waitForSelector('.card:nth-child(6) canvas:visible', {timeout:10000});
+    check('vector: 原図への重ね描き', await preview.locator('li').count() === 3);
+    await preview.locator('select').selectOption('0');
+    await page.waitForFunction(()=>document.querySelector('.card:nth-child(6) .analysis-preview p').textContent.includes('読み順'),null,{timeout:10000});
+    check('vector: 本文・表に切り替え', await preview.locator('canvas').isVisible());
     check('JS エラー・外部通信なし', errors.length === 0, errors.slice(0, 3).join(' / '));
   } finally {
     await browser.close();

@@ -54,8 +54,11 @@ body {
   padding: 28px 0 8px;
 }
 
+.brand, .preview-toolbar { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }
+a { color:var(--accent); text-underline-offset: 3px; }
+.privacy { color:var(--ok); margin:8px 0 0; font-size:.92rem; }
 .site-header h1 {
-  font-size: 1.5rem;
+  font-size: 2rem;
   margin: 0 0 4px;
   letter-spacing: 0.01em;
 }
@@ -240,6 +243,14 @@ button.btn.primary {
   padding: 12px 14px;
 }
 
+.analysis-preview:empty { display:none; }
+.analysis-preview { margin:0 0 14px; font-size:.92rem; }
+.analysis-preview summary { font-weight:600; cursor:pointer; color:var(--accent); }
+.preview-toolbar { margin-top:1rem; }
+.preview-toolbar select { max-width:100%; padding:6px; border-radius:6px; font:inherit; background:var(--panel); color:var(--text); border:1px solid var(--border); }
+.analysis-preview canvas { width:100%; max-height:78vh; object-fit:contain; border:1px solid var(--border); border-radius:6px; }
+.analysis-preview ol { list-style:none; padding:0; max-height:16em; overflow:auto; columns:2 16rem; overflow-wrap:anywhere; }
+.analysis-preview li { break-inside:avoid; }
 .card-body .warn {
   margin: 0 0 8px;
   color: var(--warn);
