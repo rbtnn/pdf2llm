@@ -153,6 +153,18 @@ export function recoverGraph({ boxes, lines, words, heads = [], kind = 'vector',
       continue;
     }
     const sources=terminals.filter(e => !e.arrow), targets=terminals.filter(e => e.arrow);
+    if (terminals.length > 2 && sources.length !== 1 && targets.length >= 2) {
+      // Keep the shared line as a junction. No invented pairwise links between the leaves.
+      const junction = { id:`n${nodes.length+1}`, label:'共通の接続線（リソースではない）',
+        shape:'junction', parent:null, bbox:null };
+      nodes.push(junction);
+      for (const t of terminals) {
+        edges.push({id:`e${edges.length+1}`, source:t.node.id, target:junction.id, resolved:true,
+          direction:t.arrow?'reverse':'none', dashed:!!segments[t.i].dashed, points:t.points, label:'', branch:true});
+      }
+      uncertain.push('共有線の各端を示しています。個々の経路は未確定です');
+      continue;
+    }
     const pairs = terminals.length === 2 ? [terminals] : sources.length === 1 ? targets.map(t => [sources[0],t]) : [];
     if (!pairs.length && terminals.some(e => e.arrow)) uncertain.push('分岐または接続先が未確定の線があります');
     for (const [a,b] of pairs) {
@@ -180,6 +192,7 @@ export function recoverGraph({ boxes, lines, words, heads = [], kind = 'vector',
   }
   for (const [e,ws] of edgeWords) e.label=phrase(ws);
   const connected = new Set(edges.flatMap(e => [e.source,e.target]));
+  if (heads.length && ends.some(e => e.arrow && !e.node)) uncertain.push('端点を特定できなかった矢印があります');
   const kept = nodes.filter(n => connected.has(n.id) || n.service || (n.parent && n.label && !edges.length && !heads.length));
   for (const n of kept) {
     const parent = nodes.find(m => m.id === n.parent);
