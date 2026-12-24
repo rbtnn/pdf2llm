@@ -39,7 +39,10 @@ export function detectIcons(pixels) {
     let [first, second] = best;
     // One edge pixel changes the descriptor substantially on a small resampled tile.
     // Allow a one-pixel inset; require the same separation from the best runner-up.
-    if (first?.[1] > 0.63 && first[1] < 0.88 && bbox[2] - bbox[0] < 100) {
+    // JPEG colour bleeding can add a pixel on two sides. Retry a weaker
+    // first pass only when it already separates the top two candidates.
+    const retry = first && (first[1] > 0.63 || (first[1] > 0.55 && first[1] - (second?.[1] || 0) > 0.15));
+    if (retry && first[1] < 0.88 && bbox[2] - bbox[0] < 100) {
       const candidates = new Map(best);
       for (let mask = 1; mask < 16; mask++) {
         const crop = bbox.map((v, i) => v + ((mask >> i) & 1) * (i < 2 ? 1 : -1));
