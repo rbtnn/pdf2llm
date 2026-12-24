@@ -1,0 +1,55 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R] /Count 1 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 440 320] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>
+endobj
+4 0 obj
+<< /Length 581 >>
+stream
+q 1 0 0 1 20 40 cm
+10 90 390 160 re S
+25 135 90 50 re S 270 135 100 50 re S
+q [5 2] 0 d 115 160 m 260 160 l S Q
+260 155 m 270 160 l 260 165 l h f
+BT /F1 11 Tf 1 0 0 1 25 230 Tm (Group A) Tj ET
+
+BT /F1 11 Tf 1 0 0 1 40 155 Tm (Frontend) Tj ET
+
+BT /F1 11 Tf 1 0 0 1 290 155 Tm (Backend) Tj ET
+
+BT /F1 11 Tf 1 0 0 1 168 168 Tm (HTTP:8080) Tj ET
+
+10 5 220 60 re S 120 5 m 120 65 l S 10 35 m 230 35 l S
+BT /F1 11 Tf 1 0 0 1 20 45 Tm (Unit price) Tj ET
+
+BT /F1 11 Tf 1 0 0 1 140 45 Tm (Count) Tj ET
+
+BT /F1 11 Tf 1 0 0 1 20 15 Tm (3.25) Tj ET
+
+BT /F1 11 Tf 1 0 0 1 145 15 Tm (5) Tj ET
+
+Q
+endstream
+endobj
+5 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>
+endobj
+xref
+0 6
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000121 00000 n 
+0000000247 00000 n 
+0000000879 00000 n 
+trailer
+<< /Size 6 /Root 1 0 R >>
+startxref
+949
+%%EOF

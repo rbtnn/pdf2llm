@@ -1,2 +1,5 @@
 site/vendor/** -text -diff linguist-vendored
 site/lib/icon-index.js -diff linguist-generated
+rust/models/** -text -diff linguist-vendored
+rust/THIRD_PARTY_NOTICES.txt -text -diff linguist-vendored
+rust/tests/data/*.pdf binary

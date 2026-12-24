@@ -1,0 +1,774 @@
+use crate::{
+    bitmap, drawio,
+    graph::{Diagram, Geometry},
+    layout::{self, Span},
+    ocr, Result,
+};
+use image::{DynamicImage, RgbImage};
+use pdf_oxide::{
+    converters::{ConversionOptions, TableMode},
+    PdfDocument,
+};
+use serde::Serialize;
+use std::{collections::BTreeSet, fs, path::Path};
+
+#[derive(PartialEq, Clone, Copy)]
+pub enum Ocr {
+    Auto,
+    Never,
+    Always,
+}
+pub struct Config {
+    pub body: bool,
+    pub json: bool,
+    pub range: Option<String>,
+    pub password: Option<String>,
+    pub ocr: Ocr,
+    pub images: bool,
+    pub diagrams: bool,
+    pub tables: bool,
+    pub remove_margins: bool,
+    pub image_limit: usize,
+}
+impl Default for Config {
+    fn default() -> Self {
+        Self {
+            body: false,
+            json: false,
+            range: None,
+            password: None,
+            ocr: Ocr::Auto,
+            images: true,
+            diagrams: true,
+            tables: true,
+            remove_margins: false,
+            image_limit: 40,
+        }
+    }
+}
+#[derive(PartialEq, Clone, Copy)]
+pub enum Kind {
+    Pdf,
+    Image,
+    Drawio,
+}
+impl Kind {
+    pub fn of(p: &Path) -> Option<Self> {
+        let name = p.file_name()?.to_str()?.to_ascii_lowercase();
+        if name.ends_with(".drawio")
+            || name.ends_with(".drawio.xml")
+            || name.ends_with(".drawio.svg")
+        {
+            return Some(Self::Drawio);
+        }
+        match p.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "pdf" => Some(Self::Pdf),
+            "jpg" | "png" | "jpeg" => Some(Self::Image),
+            _ => None,
+        }
+    }
+}
+impl Config {
+    pub fn pages(&self, count: usize) -> Result<Vec<usize>> {
+        let Some(spec) = &self.range else {
+            return Ok((1..=count).collect());
+        };
+        let mut selected = BTreeSet::new();
+        for part in spec.split(',') {
+            let (a, b) = part.split_once('-').unwrap_or((part, part));
+            let num = |v: &str| {
+                v.trim()
+                    .parse::<usize>()
+                    .ok()
+                    .filter(|&n| n > 0)
+                    .ok_or("invalid page number")
+            };
+            let (a, b) = (num(a)?, num(b)?);
+            if a > b {
+                return Err("reversed page range".into());
+            }
+            selected.extend(a..=count.min(b));
+        }
+        if selected.is_empty() {
+            return Err("empty page range".into());
+        }
+        Ok(selected.into_iter().collect())
+    }
+}
+#[derive(Default, Serialize)]
+pub struct Page {
+    page: usize,
+    source: &'static str,
+    width: f64,
+    height: f64,
+    unit: &'static str,
+    markdown: String,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    spans: Vec<Span>,
+    images: Vec<Figure>,
+    graphs: Vec<Diagram>,
+    figure_alt: Vec<String>,
+    tables: Vec<Vec<Vec<Cell>>>,
+}
+#[derive(Default, Serialize)]
+struct Figure {
+    width: u32,
+    height: u32,
+    placement: Option<[f64; 4]>,
+    ocr: Vec<Span>,
+    text: String,
+    graphs: Vec<Diagram>,
+}
+#[derive(Default, Serialize)]
+pub struct Report {
+    file: String,
+    page_count: usize,
+    pages: Vec<Page>,
+    diagrams: Vec<Diagram>,
+    pub warnings: Vec<String>,
+}
+impl Report {
+    pub fn markdown(&self, body: bool) -> String {
+        let mut chunks = Vec::new();
+        if !body {
+            chunks.push(format!("# {}", self.file));
+        }
+        for p in &self.pages {
+            if !body {
+                chunks.push(format!(
+                    "## ページ {}{}",
+                    p.page,
+                    if p.source == "ocr" {
+                        " (画像から OCR)"
+                    } else {
+                        ""
+                    }
+                ));
+            }
+            if !p.markdown.is_empty() {
+                chunks.push(p.markdown.clone());
+            } else if !body && p.graphs.is_empty() && p.images.is_empty() {
+                chunks.push("_（テキストなし）_".into());
+            }
+            if body && p.source != "drawio" {
+                continue;
+            }
+            for alt in &p.figure_alt {
+                chunks.push(format!(
+                    "### 図の代替テキスト（PDF 原文）\n> {}",
+                    alt.replace('\n', "\n> ")
+                ));
+            }
+            for (i, im) in p.images.iter().enumerate() {
+                if !im.text.is_empty() {
+                    chunks.push(format!(
+                        "### 画像内テキスト {} ({}×{}px)\n> {}",
+                        i + 1,
+                        im.width,
+                        im.height,
+                        im.text.replace('\n', "\n> ")
+                    ));
+                }
+                chunks.extend(im.graphs.iter().map(Diagram::markdown));
+            }
+            chunks.extend(p.graphs.iter().map(Diagram::markdown));
+        }
+        if !body && !self.diagrams.is_empty() {
+            chunks
+                .push("## 付録: draw.io 編集データ（PDF 表示との一致・ページ対応は未検証）".into());
+            chunks.extend(self.diagrams.iter().map(Diagram::markdown));
+        }
+        chunks.join("\n\n") + "\n"
+    }
+    fn sheets(&mut self, diagrams: Vec<Diagram>, cfg: &Config) -> Result<()> {
+        self.page_count = diagrams.len();
+        let selected = cfg.pages(self.page_count)?;
+        for (i, g) in diagrams.into_iter().enumerate() {
+            if selected.binary_search(&(i + 1)).is_ok() {
+                self.pages.push(Page {
+                    page: i + 1,
+                    source: "drawio",
+                    graphs: vec![g],
+                    unit: "parent-relative",
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(())
+    }
+    fn attachments(&mut self, doc: &PdfDocument) {
+        let mut sources = vec![];
+        if let Ok(info) = doc.effective_metadata() {
+            if let Some(subject) = info.subject {
+                sources.push(subject);
+            }
+        }
+        if let Ok(files) = doc.extract_embedded_files() {
+            for (name, data) in files {
+                let ext = name.to_ascii_lowercase();
+                if ext.ends_with(".drawio.png") {
+                    if let Ok(Some(s)) = drawio::embedded_png(&data) {
+                        sources.push(s);
+                    }
+                } else if [".xml", ".drawio", ".mxfile", ".drawio.svg"]
+                    .iter()
+                    .any(|s| ext.ends_with(s))
+                {
+                    if let Ok(s) = String::from_utf8(data) {
+                        sources.push(s);
+                    }
+                }
+            }
+        }
+        sources.sort();
+        sources.dedup();
+        for raw in sources {
+            let prefix = raw.chars().take(512).collect::<String>().to_lowercase();
+            if ![
+                "<mxfile",
+                "%3cmxfile",
+                "<mxgraphmodel",
+                "%3cmxgraphmodel",
+                "<svg",
+            ]
+            .iter()
+            .any(|needle| prefix.contains(needle))
+            {
+                continue;
+            }
+            match drawio::parse(&raw) {
+                Ok(list) => self.diagrams.extend(list),
+                Err(e) => self.warnings.push(format!("embedded diagram: {e}")),
+            }
+        }
+    }
+}
+
+fn opaque(image: DynamicImage) -> RgbImage {
+    if !image.color().has_alpha() {
+        return image.into_rgb8();
+    }
+    let mut rgba = image.into_rgba8();
+    for p in rgba.pixels_mut() {
+        let a = p[3] as u16;
+        for v in &mut p.0[..3] {
+            *v = ((a * u16::from(*v) + (255 - a) * 255 + 127) / 255) as u8;
+        }
+    }
+    DynamicImage::ImageRgba8(rgba).into_rgb8()
+}
+fn decode(bytes: &[u8]) -> Result<RgbImage> {
+    let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
+    if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
+        return Err("expected PNG or JPEG".into());
+    }
+    let reader = image::ImageReader::with_format(std::io::Cursor::new(bytes), format);
+    let (w, h) = reader.into_dimensions().map_err(|e| e.to_string())?;
+    if u64::from(w) * u64::from(h) > 40_000_000 {
+        return Err("image exceeds 40 MP".into());
+    }
+    image::load_from_memory_with_format(bytes, format)
+        .map(opaque)
+        .map_err(|e| e.to_string())
+}
+fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
+    let (width, height) = im.dimensions();
+    let icons = if cfg.diagrams {
+        bitmap::icons(&im)
+    } else {
+        vec![]
+    };
+    let mut sizes: Vec<_> = icons
+        .iter()
+        .filter_map(|i| i.bbox.map(|b| b[2] - b[0]))
+        .collect();
+    sizes.sort_by(f64::total_cmp);
+    let scale = (sizes.get(sizes.len() / 2).copied().unwrap_or(42.) / 30.).clamp(1., 3.);
+    let geom = if cfg.diagrams && u64::from(width) * u64::from(height) <= 12_000_000 {
+        Some(bitmap::geometry(&im, icons.clone()))
+    } else {
+        None
+    };
+    if icons.len() > 1 {
+        for icon in &icons {
+            let [l, t, r, b] = icon.bbox.unwrap().map(|x| x as u32);
+            for y in t..b {
+                for x in l..r {
+                    im.put_pixel(x, y, image::Rgb([255; 3]));
+                }
+            }
+        }
+    }
+    let words = if do_ocr { ocr::recognize(&im)? } else { vec![] };
+    let graphs: Vec<_> = geom
+        .and_then(|g| g.recover("raster", &words, scale))
+        .into_iter()
+        .collect();
+    let text = if graphs.is_empty() && cfg.tables {
+        layout::render(words.clone())
+    } else {
+        let mut sorted = words.clone();
+        sorted.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+        sorted
+            .iter()
+            .map(|w| w.text.as_str())
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    Ok(Figure {
+        width,
+        height,
+        ocr: words,
+        text,
+        graphs,
+        placement: None,
+    })
+}
+// In a masked PDF image the transparent pixels can be stored as solid black.
+// Composite the original placement (including its soft mask) when that dominates
+// the decoded raster. Do not recolour genuinely dark artwork by assumption.
+fn composite_if_needed(
+    doc: &PdfDocument,
+    index: usize,
+    item: &pdf_oxide::extractors::PdfImage,
+    img: RgbImage,
+) -> RgbImage {
+    let Some(b) = item.bbox() else { return img };
+    if b.width < 12. || b.height < 12. || img.width() < 100 || img.height() < 80 {
+        return img;
+    }
+    let mut samples = 0;
+    let mut black = 0;
+    for p in img.pixels().step_by(71) {
+        samples += 1;
+        if p.0.iter().all(|&v| v < 16) {
+            black += 1;
+        }
+    }
+    if black * 2 < samples {
+        return img;
+    }
+    let mut opts = pdf_oxide::rendering::RenderOptions::default();
+    opts.dpi = (img.width() as f32 * 72. / b.width)
+        .round()
+        .clamp(36., 300.) as u32;
+    opts.max_output_pixels = 12_000_000;
+    pdf_oxide::rendering::render_page_region(doc, index, (b.x, b.y, b.width, b.height), &opts)
+        .ok()
+        .and_then(|rendered| decode(&rendered.data).ok())
+        .unwrap_or(img)
+}
+
+fn page_image(doc: &PdfDocument, index: usize) -> Result<RgbImage> {
+    let mut opts = pdf_oxide::rendering::RenderOptions::default();
+    opts.dpi = 160;
+    opts.max_output_pixels = 12_000_000;
+    let rendered =
+        pdf_oxide::rendering::render_page(doc, index, &opts).map_err(|e| e.to_string())?;
+    decode(&rendered.data)
+}
+
+#[derive(Serialize, Default)]
+struct Cell {
+    text: String,
+    colspan: u32,
+    rowspan: u32,
+}
+
+fn table_data(doc: &PdfDocument, index: usize, markdown: &str) -> Vec<Vec<Vec<Cell>>> {
+    let mut tables: Vec<_> = doc
+        .extract_tables(index)
+        .unwrap_or_default()
+        .into_iter()
+        .map(|table| {
+            table
+                .rows
+                .into_iter()
+                .map(|row| {
+                    row.cells
+                        .into_iter()
+                        .map(|c| Cell {
+                            text: c.text,
+                            colspan: c.colspan,
+                            rowspan: c.rowspan,
+                        })
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+        .filter(|t| t.len() >= 2)
+        .collect();
+    if tables.is_empty() {
+        // The text-only spatial fallback has no ruled-cell metadata.
+        let mut group = vec![];
+        for line in markdown.lines().chain(std::iter::once("")) {
+            if line.starts_with("| ") && line.ends_with('|') {
+                if !line.contains("---") {
+                    let row = line[1..line.len() - 1]
+                        .split(" | ")
+                        .map(|text| Cell {
+                            text: text.trim().replace("\\|", "|"),
+                            colspan: 1,
+                            rowspan: 1,
+                        })
+                        .collect::<Vec<_>>();
+                    if row.len() > 1 {
+                        group.push(row);
+                    }
+                }
+            } else {
+                if group.len() >= 2 {
+                    tables.push(std::mem::take(&mut group));
+                }
+                group.clear();
+            }
+        }
+    }
+    tables
+}
+
+fn descriptions(doc: &PdfDocument, count: usize) -> Vec<Vec<String>> {
+    use pdf_oxide::structure::{StructChild, StructType};
+    let mut pages = vec![Vec::new(); count];
+    let Ok(Some(tree)) = doc.structure_tree() else {
+        return pages;
+    };
+    let mut stack: Vec<_> = tree.root_elements.iter().rev().collect();
+    while let Some(elem) = stack.pop() {
+        if elem.struct_type == StructType::Figure {
+            let page = elem.page.or_else(|| {
+                elem.children.iter().find_map(|c| match c {
+                    StructChild::MarkedContentRef { page, .. } => Some(*page),
+                    _ => None,
+                })
+            });
+            if let (Some(p), Some(alt)) = (
+                page,
+                elem.alt_text.as_deref().or(elem.actual_text.as_deref()),
+            ) {
+                if (p as usize) < count && !alt.trim().is_empty() {
+                    pages[p as usize].push(alt.trim().to_owned());
+                }
+            }
+        }
+        stack.extend(elem.children.iter().rev().filter_map(|c| {
+            if let StructChild::StructElem(s) = c {
+                Some(s.as_ref())
+            } else {
+                None
+            }
+        }));
+    }
+    pages
+}
+
+fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
+    let doc = PdfDocument::open(path).map_err(|e| e.to_string())?;
+    if doc.is_encrypted()
+        && !doc
+            .authenticate(cfg.password.as_deref().unwrap_or("").as_bytes())
+            .map_err(|e| e.to_string())?
+    {
+        return Err("password required or incorrect (--password-file)".into());
+    }
+    let count = doc.page_count().map_err(|e| e.to_string())?;
+    if count == 0 {
+        return Err("empty PDF".into());
+    }
+    report.page_count = count;
+    let mut opts = ConversionOptions::default();
+    opts.strip_running_headers_footers = cfg.remove_margins;
+    if !cfg.tables {
+        opts.extract_tables = false;
+        opts.table_mode = TableMode::Off;
+    }
+    let mut descriptions = if cfg.images && !cfg.body {
+        descriptions(&doc, count)
+    } else {
+        vec![]
+    };
+    let mut remaining = cfg.image_limit;
+    for num in cfg.pages(count)? {
+        let index = num - 1;
+        let (x0, y0, x1, y1) = doc.get_page_media_box(index).map_err(|e| e.to_string())?;
+        let (width, height) = ((x1 - x0).abs() as f64, (y1 - y0).abs() as f64);
+        let mut p = Page {
+            page: num,
+            source: "text",
+            width,
+            height,
+            unit: "pt",
+            ..Default::default()
+        };
+        let spans = doc.extract_spans(index).unwrap_or_default();
+        p.spans = spans
+            .iter()
+            .map(|s| {
+                let mut a = layout::from_pdf(s);
+                a.y = y1 as f64 - a.y;
+                a
+            })
+            .filter(|s| !s.text.is_empty())
+            .collect();
+        p.markdown = doc
+            .to_markdown(index, &opts)
+            .unwrap_or_else(|e| {
+                report
+                    .warnings
+                    .push(format!("p.{num} layout fallback: {e}"));
+                String::new()
+            })
+            .trim()
+            .to_owned();
+        if p.markdown.is_empty()
+            || (cfg.tables
+                && !p.markdown.contains("|---")
+                && !p.markdown.contains("| ---")
+                && !p.markdown.contains("<table"))
+        {
+            let spatial = layout::render(p.spans.clone());
+            if p.markdown.is_empty()
+                || spatial.lines().filter(|s| s.starts_with("| ")).count() >= 4
+                    && spatial.contains("| --- | --- | --- |")
+                    && spatial.chars().count() * 10 >= p.markdown.chars().count() * 9
+            {
+                p.markdown = spatial;
+            }
+        }
+        if cfg.tables && cfg.json {
+            p.tables = table_data(&doc, index, &p.markdown);
+        }
+        if let Some(alt) = descriptions.get_mut(index) {
+            p.figure_alt = std::mem::take(alt);
+        }
+        let empty = p.markdown.is_empty();
+        let mut geom = if cfg.diagrams {
+            crate::graph::vector(&doc, index, y1 as f64)
+        } else {
+            Geometry::default()
+        };
+        let mut scanned = false;
+        if cfg.images || empty {
+            match doc.extract_images(index) {
+                Ok(images) => {
+                    for item in images {
+                        if let Some(alt) = item
+                            .marked_content_alt()
+                            .map(str::trim)
+                            .filter(|s| !s.is_empty())
+                        {
+                            if !p.figure_alt.iter().any(|v| v == alt) {
+                                p.figure_alt.push(alt.into());
+                            }
+                        }
+                        let pos = item.bbox().map(|b| {
+                            [
+                                b.x as f64,
+                                (y1 - b.y - b.height) as f64,
+                                (b.x + b.width) as f64,
+                                (y1 - b.y) as f64,
+                            ]
+                        });
+                        let full = empty
+                            && pos.is_some_and(|[l, t, r, b]| {
+                                (r - l) * (b - t) > width * height * 0.85
+                            });
+                        if !cfg.images && !full || item.width() < 15 || item.height() < 15 {
+                            continue;
+                        }
+                        if cfg.ocr == Ocr::Never && !cfg.diagrams {
+                            continue;
+                        }
+                        if u64::from(item.width()) * u64::from(item.height()) > 40_000_000 {
+                            report.warnings.push(format!("p.{num} image exceeds 40 MP"));
+                            continue;
+                        }
+                        let img = match item.to_dynamic_image() {
+                            Ok(img) => opaque(img),
+                            Err(e) => {
+                                report.warnings.push(format!("p.{num} image: {e}"));
+                                continue;
+                            }
+                        };
+                        let img = composite_if_needed(&doc, index, &item, img);
+                        if let Some([l, t, r, b]) = pos.filter(|_| {
+                            cfg.diagrams && item.width().abs_diff(item.height()) < item.width() / 8
+                        }) {
+                            let matches = bitmap::icons(&img);
+                            if matches.len() == 1 {
+                                let mut n = matches.into_iter().next().unwrap();
+                                let [x, y, u, v] = n.bbox.unwrap();
+                                if u - x > 0.62 * img.width() as f64 {
+                                    let sx = (r - l) / img.width() as f64;
+                                    let sy = (b - t) / img.height() as f64;
+                                    n.bbox = Some([l + sx * x, t + sy * y, l + sx * u, t + sy * v]);
+                                    geom.nodes.push(n);
+                                    continue;
+                                }
+                            }
+                        }
+                        let ocr = cfg.ocr == Ocr::Auto && (full || remaining > 0);
+                        if !full && ocr {
+                            remaining -= 1;
+                        }
+                        if cfg.ocr == Ocr::Auto
+                            && !ocr
+                            && !report
+                                .warnings
+                                .iter()
+                                .any(|s| s == "image OCR limit reached")
+                        {
+                            report.warnings.push("image OCR limit reached".into());
+                        }
+                        if !ocr && !cfg.diagrams {
+                            continue;
+                        }
+                        match picture(img, cfg, ocr) {
+                            Ok(mut f) => {
+                                if full && ocr && !f.text.is_empty() && !scanned {
+                                    p.source = "ocr";
+                                    p.markdown = std::mem::take(&mut f.text);
+                                    scanned = true;
+                                }
+                                f.placement = pos;
+                                if !f.text.is_empty() || !f.graphs.is_empty() || !f.ocr.is_empty() {
+                                    p.images.push(f);
+                                }
+                            }
+                            Err(e) => report.warnings.push(format!("p.{num} image OCR: {e}")),
+                        }
+                    }
+                }
+                Err(e) => report.warnings.push(format!("p.{num} images: {e}")),
+            }
+        }
+        if cfg.ocr == Ocr::Always
+            || (empty
+                && !scanned
+                && cfg.ocr == Ocr::Auto
+                && p.images.iter().all(|f| f.text.is_empty()))
+        {
+            match page_image(&doc, index).and_then(|im| picture(im, cfg, true)) {
+                Ok(mut f) => {
+                    if !f.text.is_empty() {
+                        if !empty {
+                            p.markdown.push_str("\n\n### ページ OCR（照合用）\n\n");
+                        } else {
+                            p.source = "ocr";
+                        }
+                        p.markdown.push_str(&std::mem::take(&mut f.text));
+                    }
+                    if !f.ocr.is_empty() || !f.graphs.is_empty() {
+                        p.images.push(f);
+                    }
+                }
+                Err(e) => report.warnings.push(format!("p.{num} page OCR: {e}")),
+            }
+        }
+        if p.markdown.is_empty() {
+            report.warnings.push(format!(
+                "p.{num} no text layer; check images and OCR output"
+            ));
+        }
+        if cfg.diagrams {
+            // A vector service glyph is not a PDF image object. Match rendered
+            // tiles only when their borders coincide with actual square paths.
+            if cfg.images
+                && !geom.lines.is_empty()
+                && geom.nodes.len() < 500
+                && x0 == 0.
+                && y0 == 0.
+                && doc.get_page_rotation(index).unwrap_or(0) == 0
+            {
+                let squares = geom
+                    .nodes
+                    .iter()
+                    .filter_map(|n| n.bbox)
+                    .filter(|[l, t, r, b]| {
+                        (12.0..=120.0).contains(&(r - l)) && ((r - l) - (b - t)).abs() < 2.
+                    })
+                    .collect::<Vec<_>>();
+                if !squares.is_empty() {
+                    if let Ok(im) = page_image(&doc, index) {
+                        let sx = width / im.width() as f64;
+                        let sy = height / im.height() as f64;
+                        for mut icon in bitmap::icons(&im) {
+                            let [l, t, r, b] = icon.bbox.unwrap();
+                            let projected = [l * sx, t * sy, r * sx, b * sy];
+                            if let Some(square) = squares
+                                .iter()
+                                .find(|s| s.iter().zip(projected).all(|(v, x)| (v - x).abs() < 3.))
+                            {
+                                icon.bbox = Some(*square);
+                                geom.nodes.push(icon);
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(g) = geom.recover("vector", &p.spans, 1.) {
+                p.graphs.push(g);
+            }
+        }
+        if !cfg.json {
+            p.spans.clear();
+        }
+        report.pages.push(p);
+    }
+    if cfg.diagrams && cfg.range.is_none() {
+        report.attachments(&doc);
+    }
+    Ok(())
+}
+
+pub fn read(path: &Path, cfg: &Config) -> Result<Report> {
+    let mut report = Report {
+        file: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        ..Default::default()
+    };
+    match Kind::of(path).ok_or("unknown input type")? {
+        Kind::Pdf => pdf(path, cfg, &mut report)?,
+        Kind::Drawio => report.sheets(
+            drawio::parse(&fs::read_to_string(path).map_err(|e| e.to_string())?)?,
+            cfg,
+        )?,
+        Kind::Image => {
+            let bytes = fs::read(path).map_err(|e| e.to_string())?;
+            if cfg.diagrams {
+                match drawio::embedded_png(&bytes)
+                    .and_then(|v| v.map(|s| drawio::parse(&s)).transpose())
+                {
+                    Ok(Some(sheets)) => {
+                        report.sheets(sheets, cfg)?;
+                        return Ok(report);
+                    }
+                    Err(e) => report.warnings.push(format!("PNG metadata: {e}")),
+                    _ => (),
+                }
+            }
+            cfg.pages(1)?;
+            let ocr = cfg.ocr != Ocr::Never;
+            let f = picture(decode(&bytes)?, cfg, ocr)?;
+            if f.text.is_empty() {
+                report.warnings.push("no image text recognised".into());
+            }
+            report.page_count = 1;
+            report.pages.push(Page {
+                page: 1,
+                source: if ocr { "ocr" } else { "image" },
+                width: f.width as f64,
+                height: f.height as f64,
+                unit: "px",
+                markdown: f.text,
+                spans: f.ocr,
+                graphs: f.graphs,
+                ..Default::default()
+            });
+        }
+    }
+    Ok(report)
+}

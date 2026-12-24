@@ -1,24 +1,19 @@
-use roxmltree::Node;
-use std::collections::HashMap;
+use serde::Serialize;
 
-#[derive(Debug)]
-struct Span {
-    x: f64,
-    y: f64,
-    right: f64,
-    size: f64,
-    bold: bool,
-    mono: bool,
-    text: String,
+#[derive(Debug, Clone, Serialize)]
+pub struct Span {
+    pub x: f64,
+    pub y: f64,
+    pub right: f64,
+    pub size: f64,
+    pub bold: bool,
+    pub mono: bool,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<f32>,
 }
 type Row = Vec<Span>;
 
-fn number(node: Node<'_, '_>, key: &str) -> f64 {
-    node.attribute(key)
-        .and_then(|v| v.parse::<f64>().ok())
-        .filter(|v| v.is_finite())
-        .unwrap_or_default()
-}
 fn median(mut data: Vec<f64>) -> f64 {
     if data.is_empty() {
         return 0.;
@@ -243,7 +238,7 @@ fn flush(pending: &mut Vec<&[Span]>, chunks: &mut Vec<String>, base: f64) {
     }
     pending.clear();
 }
-fn render(spans: Row) -> String {
+pub fn render(spans: Row) -> String {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let rows = rows(spans, base);
     let mut chunks = Vec::new();
@@ -282,64 +277,16 @@ fn render(spans: Row) -> String {
     chunks.join("\n\n")
 }
 
-pub fn parse(xml: &str) -> Result<Vec<String>, String> {
-    let xml = xml.replacen("<!DOCTYPE pdf2xml SYSTEM \"pdf2xml.dtd\">", "", 1);
-    let doc = roxmltree::Document::parse(&xml).map_err(|e| format!("Poppler XML: {e}"))?;
-    let mut fonts = HashMap::new();
-    let mut pages = Vec::new();
-    for page in doc
-        .root_element()
-        .children()
-        .filter(|n| n.has_tag_name("page"))
-    {
-        let mut spans = Vec::new();
-        for n in page.children().filter(Node::is_element) {
-            if n.has_tag_name("fontspec") {
-                let font = n.attribute("family").unwrap_or("").to_ascii_lowercase();
-                fonts.insert(
-                    n.attribute("id").unwrap_or(""),
-                    (
-                        number(n, "size"),
-                        ["mono", "courier", "consolas"]
-                            .iter()
-                            .any(|s| font.contains(s)),
-                        font.contains("bold"),
-                    ),
-                );
-                continue;
-            }
-            if !n.has_tag_name("text") {
-                continue;
-            }
-            let text: String = n
-                .descendants()
-                .filter(Node::is_text)
-                .filter_map(|s| s.text())
-                .collect();
-            let text = text.trim();
-            if text.is_empty() {
-                continue;
-            }
-            let height = number(n, "height").abs();
-            let (size, mono, bold) = fonts
-                .get(n.attribute("font").unwrap_or(""))
-                .copied()
-                .unwrap_or((height, false, false));
-            let x = number(n, "left");
-            spans.push(Span {
-                x,
-                y: number(n, "top") + height * 0.5,
-                right: x + number(n, "width"),
-                size: size.abs().max(1.),
-                bold: bold || n.children().any(|c| c.has_tag_name("b")),
-                mono,
-                text: text.to_string(),
-            });
-        }
-        pages.push(render(spans));
+pub fn from_pdf(text: &pdf_oxide::layout::TextSpan) -> Span {
+    let b = text.bbox;
+    Span {
+        x: b.x as f64,
+        y: (b.y + b.height * 0.5) as f64,
+        right: (b.x + b.width) as f64,
+        size: text.font_size.abs().max(1.) as f64,
+        bold: text.font_weight.is_bold(),
+        mono: text.is_monospace,
+        text: text.text.trim().to_owned(),
+        confidence: None,
     }
-    if pages.is_empty() {
-        return Err("Poppler produced no pages".into());
-    }
-    Ok(pages)
 }

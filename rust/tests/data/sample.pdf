@@ -1,0 +1,73 @@
+%PDF-1.4
+%ту╧╙
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [3 0 R 5 0 R] /Count 2 >>
+endobj
+3 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R >> >> /Contents 4 0 R >>
+endobj
+4 0 obj
+<< /Length 1496 >>
+stream
+BT /F1 18 Tf 1 0 0 1 72 760 Tm (Quarterly Operations Note) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 730 Tm (This is a small self-made sample document for pipeline tests.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 712 Tm (It contains paragraphs, bullet items, and a small table.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 670 Tm (Х First bullet item in the sample document.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 654 Tm (Х Second bullet item that is long enough to wrap onto the next line so we can) Tj ET
+BT /F1 11 Tf 1 0 0 1 92 638 Tm (check how wrapped lines are joined by the layout engine.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 622 Tm (Х Third bullet item: numbers 12, 345 and symbols = + - are kept.) Tj ET
+BT /F1 13 Tf 1 0 0 1 72 580 Tm (Line items) Tj ET
+BT /F1 10 Tf 1 0 0 1 72 552 Tm (Item) Tj ET
+BT /F1 10 Tf 1 0 0 1 240 552 Tm (Quantity) Tj ET
+BT /F1 10 Tf 1 0 0 1 360 552 Tm (Unit price) Tj ET
+BT /F1 10 Tf 1 0 0 1 72 536 Tm (Blue widget) Tj ET
+BT /F1 10 Tf 1 0 0 1 240 536 Tm (12) Tj ET
+BT /F1 10 Tf 1 0 0 1 360 536 Tm (3.50) Tj ET
+BT /F1 10 Tf 1 0 0 1 72 520 Tm (Green widget) Tj ET
+BT /F1 10 Tf 1 0 0 1 240 520 Tm (7) Tj ET
+BT /F1 10 Tf 1 0 0 1 360 520 Tm (1.20) Tj ET
+BT /F1 10 Tf 1 0 0 1 72 504 Tm (Yellow gadget) Tj ET
+BT /F1 10 Tf 1 0 0 1 240 504 Tm (3) Tj ET
+BT /F1 10 Tf 1 0 0 1 360 504 Tm (9.99) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 460 Tm (Customer: Example Trading Co.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 444 Tm (Prepared by: Operations Team) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 428 Tm (Note: figures in this document are fictional.) Tj ET
+
+endstream
+endobj
+5 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 7 0 R >> >> /Contents 6 0 R >>
+endobj
+6 0 obj
+<< /Length 444 >>
+stream
+BT /F1 16 Tf 1 0 0 1 72 760 Tm (Appendix) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 730 Tm (This second page exists only so that multi-page extraction can be tested.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 714 Tm (The layout engine should split the text into separate page sections.) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 690 Tm (Х Alpha item) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 674 Tm (Х Beta item) Tj ET
+BT /F1 11 Tf 1 0 0 1 72 650 Tm (Contact: someone@example.invalid) Tj ET
+
+endstream
+endobj
+7 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+xref
+0 8
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000127 00000 n 
+0000000253 00000 n 
+0000001801 00000 n 
+0000001927 00000 n 
+0000002422 00000 n 
+trailer
+<< /Size 8 /Root 1 0 R >>
+startxref
+2519
+%%EOF
