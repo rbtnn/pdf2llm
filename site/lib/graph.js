@@ -85,7 +85,8 @@ export function recoverGraph({ boxes, lines, words, heads = [], kind = 'vector',
   for (const w of words) {
     const p = center(w);
     const node = nodes.find(n => inside(p,n.bbox));
-    if (node && (!parents.has(node) || p[1] < node.bbox[1]+26*scale)) labelled.get(node).push(w);
+    if (node?.service && kind==='raster') continue; // glyphs inside an icon are not OCR labels
+    if (node && (!parents.has(node) || (p[1] < node.bbox[1]+24*scale && p[0] < node.bbox[0]+105*scale))) labelled.get(node).push(w);
     else outside.push(w);
   }
   // Service icons commonly have captions directly below, rather than inside.
@@ -93,16 +94,28 @@ export function recoverGraph({ boxes, lines, words, heads = [], kind = 'vector',
     for (const word of row) {
       const [x,y] = center(word);
       const icon = closestUnique(nodes.filter(n => n.service), n => {
-        const [l,,r,b] = n.bbox;
-        if (y < b || y-b > 20*scale || x < l-10*scale || x > r+10*scale) return Infinity;
-        return Math.hypot(x-(l+r)/2,y-b);
-      }, 45*scale, 3*scale);
+        const [l,t,r,b] = n.bbox;
+        const dy = y>=b ? y-b : t-y;
+        if (dy<0 || dy > 23*scale || x < l-39*scale || x > r+39*scale) return Infinity;
+        return Math.hypot((x-(l+r)/2)*.55,dy);
+      }, 40*scale, 3*scale);
       if (icon) labelled.get(icon).push(word);
     }
   }
   const assigned = new Set();
   for (const [n,ws] of labelled) {
     n.label = phrase(ws);
+    if (n.service && ws.length) {
+      // Prefer nearby text independently corroborating the icon. Other words remain
+      // in the raw image transcript; do not mislabel a node with a neighbour's note.
+      const terms = n.service.toLowerCase().split(' ').filter(s=>s.length>2 && !['amazon','aws','service'].includes(s));
+      const rows = buildRows(ws).map(r=>({text:joinWords(r),y:center(r[0])[1]}));
+      const matches=rows.filter(r=>terms.some(t=>r.text.toLowerCase().includes(t)));
+      if (matches.length) {
+        const mid=(n.bbox[1]+n.bbox[3])/2;
+        n.label=matches.sort((a,b)=>Math.abs(a.y-mid)-Math.abs(b.y-mid))[0].text;
+      } else if (kind==='raster') n.label='';
+    }
     ws.forEach(w => assigned.add(w));
   }
   const leaves = nodes.filter(n => !parents.has(n) && (n.service || n.label));
@@ -114,7 +127,15 @@ export function recoverGraph({ boxes, lines, words, heads = [], kind = 'vector',
     const points = reverse ? [...s.points].reverse() : s.points;
     const p = points[0], q = points.find(v => distance(v,p) > tolerance) || points.at(-1);
     const arrow = pointArrow(p,q,heads,2.5*scale);
-    const node = endpoint(arrow?.tip || p);
+    let node = endpoint(arrow?.tip || p);
+    if (!node && arrow && kind==='raster') {
+      const dx=arrow.tip[0]-arrow.base[0],dy=arrow.tip[1]-arrow.base[1],len=Math.hypot(dx,dy);
+      node=closestUnique(leaves.filter(n=>n.service),n=>{
+        const d=edgeDistance(arrow.tip,n.bbox);
+        const probe=[arrow.tip[0]+(d+1)*dx/len,arrow.tip[1]+(d+1)*dy/len];
+        return inside(probe,n.bbox) ? d : Infinity;
+      },12*scale,3*scale);
+    }
     return { i, reverse, p, arrow, node, points };
   }));
   const edges = [], uncertain = [];

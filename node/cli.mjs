@@ -33,6 +33,8 @@ const HELP = `pdf2llm — PDF を LLM が読める Markdown（本文 + 表 + 画
       --min-conf <n>        OCR の語の信頼度しきい値 (既定: 40)
       --no-tables           表の再構成をしない
       --no-images           画像の OCR をしない
+      --no-diagrams         PDF の図面解析・編集データ付録を無効化
+      --remove-margins      繰り返し出現する独立ヘッダーとフッターを省略
       --ocr-all-images      ページ全体を覆う画像も OCR する
       --max-ocr-images <n>  画像 OCR の上限 (既定: 40)
   -v, --verbose             進捗を表示
@@ -86,6 +88,8 @@ async function main() {
         'min-conf': { type: 'string', default: '40' },
         'no-tables': { type: 'boolean', default: false },
         'no-images': { type: 'boolean', default: false },
+        'no-diagrams': { type: 'boolean', default: false },
+        'remove-margins': { type: 'boolean', default: false },
         'ocr-all-images': { type: 'boolean', default: false },
         'max-ocr-images': { type: 'string', default: '40' },
         verbose: { type: 'boolean', short: 'v', default: false },
@@ -119,6 +123,8 @@ async function main() {
     ocrMode: values.ocr,
     tables: !values['no-tables'],
     images: !values['no-images'],
+    diagrams: !values['no-diagrams'],
+    removeMargins: values['remove-margins'],
     lang: values.lang,
     dpi: Number(values.dpi),
     psm: Number(values.psm),
@@ -130,6 +136,11 @@ async function main() {
 
   if (!['auto', 'always', 'never'].includes(options.ocrMode)) {
     console.error('エラー: --ocr は auto | always | never');
+    process.exit(2);
+  }
+  if (!Number.isFinite(options.dpi) || options.dpi < 1 || !Number.isInteger(options.maxOcrImages) || options.maxOcrImages < 0 ||
+      !Number.isInteger(options.psm) || options.psm < 1 || options.psm > 13 || !(options.minConf>=0 && options.minConf<=100)) {
+    console.error('エラー: DPI、PSM、OCR 信頼度または画像数が不正です');
     process.exit(2);
   }
   if (!hasCanvas && options.ocrMode !== 'never') {
@@ -214,7 +225,8 @@ async function main() {
 
     const secs = ((Date.now() - started) / 1000).toFixed(1);
     console.log(
-      `${file} -> ${mdPath}  (pages=${pageCount}, tables=${result.stats.tables}, ` +
+      `${file} -> ${mdPath}  (pages=${result.pages.length}, tables=${result.stats.tables}, ` +
+        `drawio=${result.stats.diagrams}, inferred=${result.stats.inferredDiagrams}, ` +
         `ocr_pages=${result.stats.ocrPages}, ocr_images=${result.stats.ocrImages}, ${secs}s, ` +
         `${humanSize(Buffer.byteLength(markdown))})`,
     );

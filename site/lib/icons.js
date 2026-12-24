@@ -23,7 +23,20 @@ export function rankTile(d) {
 export function detectIcons(pixels) {
   const icons=[];
   for (const bbox of colourTiles(pixels)) {
-    const [first,second]=rankTile(describeTile(pixels,bbox));
+    const best=rankTile(describeTile(pixels,bbox));
+    let [first,second]=best;
+    // One edge pixel changes the descriptor substantially on a small resampled tile.
+    // Allow a one-pixel inset; require the same separation from the best runner-up.
+    if (first?.[1]>.63 && first[1]<.88 && bbox[2]-bbox[0]<100) {
+      const candidates=new Map(best);
+      for (let mask=1;mask<16;mask++) {
+        const crop=bbox.map((v,i)=>v+((mask>>i)&1)*(i<2?1:-1));
+        for (const [name,score] of rankTile(describeTile(pixels,crop))) {
+          if (score>(candidates.get(name)||0)) candidates.set(name,score);
+        }
+      }
+      [first,second]=[...candidates].sort((a,b)=>b[1]-a[1]);
+    }
     // A tie between two services is not evidence for either one.
     if (!first || first[1]<.78 || first[1]-(second?.[1]||0)<.055) continue;
     icons.push({ bbox, service:first[0], similarity:+first[1].toFixed(3), evidence:'tile-match' });

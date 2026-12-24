@@ -81,18 +81,45 @@ function headAt(line, end, ink) {
   return null;
 }
 
+// Bridge short, repeated gaps in coloured boundaries, not in connector paths.
+// Accept only closed four-sided frames. A crossing with a frame is not a junction.
+function colouredFrames(mask,w,h,scale) {
+  function bridge(vertical) {
+    const result=mask.slice(),stride=vertical?w:1;
+    for (let row=0;row<(vertical?w:h);row++) {
+      let previous=-Infinity;
+      for (let i=vertical?row:row*w, end=vertical?w*h:(row+1)*w;i<end;i+=stride) {
+        if (!mask[i]) continue;
+        if (i-previous<=stride*10*scale) for (let j=previous+stride;j<i;j+=stride) result[j]=1;
+        previous=i;
+      }
+    }
+    return runs(result,w,h,vertical,Math.round(48*scale));
+  }
+  return rectangles(bridge(false),bridge(true),4*scale).boxes;
+}
+
 export function rasterGeometry(pixels, icons=detectIcons(pixels)) {
   const {width:w,height:h,data}=pixels;
   const scale=Math.max(1,Math.min(3,(median(icons.map(i=>i.bbox[2]-i.bbox[0]))||42)/30));
-  const mask=new Uint8Array(w*h);
+  const mask=new Uint8Array(w*h),colour=icons.length ? new Uint8Array(w*h) : null;
   for (let i=0;i<mask.length;i++) {
     const r=data[i*4],g=data[i*4+1],b=data[i*4+2];
-    if (data[i*4+3]>=128 && (r+g+b<465 || Math.max(r,g,b)-Math.min(r,g,b)>88)) mask[i]=1;
+    if (data[i*4+3]<128) continue;
+    const saturated=Math.max(r,g,b)-Math.min(r,g,b)>88;
+    if (saturated && colour) colour[i]=1;
+    if (r+g+b<465 || saturated) mask[i]=1;
   }
   for (const {bbox:[l,t,r,b]} of icons) for (let y=t;y<b;y++) mask.fill(0,y*w+l,y*w+r);
   const min=Math.max(14,Math.round(11*scale));
   const horizontal=runs(mask,w,h,false,min),vertical=runs(mask,w,h,true,min);
   const {boxes,sides}=rectangles(horizontal,vertical,3*scale);
+  if (colour) {
+    for (const frame of colouredFrames(colour,w,h,scale)) {
+      if (boxes.some(b=>b.bbox.every((v,i)=>Math.abs(v-frame.bbox[i])<3*scale))) continue;
+      if (icons.some(n=>n.bbox[0]>frame.bbox[0] && n.bbox[1]>frame.bbox[1] && n.bbox[2]<frame.bbox[2] && n.bbox[3]<frame.bbox[3])) boxes.push(frame);
+    }
+  }
   const heads=[],lines=[],rules=[];
   const ink=(x,y)=>x>=0 && y>=0 && x<w && y<h && mask[y*w+x];
   for (const row of [...horizontal,...vertical]) {
@@ -106,7 +133,12 @@ export function rasterGeometry(pixels, icons=detectIcons(pixels)) {
       if (head) heads.push(head);
     }
   }
-  const filtered=boxes.filter(box=>!icons.some(icon=>box.bbox.every((v,i)=>Math.abs(v-icon.bbox[i])<6)));
+  // A chain of connectors can look like a rectangular frame once gaps are
+  // filled. Reject it if a side runs through a recognised service tile.
+  const filtered=boxes.filter(({bbox:[l,t,r,b]})=>!icons.some(({bbox:[x,y,u,v]})=>{
+    if (u<=l || x>=r || v<=t || y>=b) return false;
+    return x<l+2 || u>r-2 || y<t+2 || v>b-2;
+  }));
   return {boxes:[...icons,...filtered],lines,heads,scale,rules,kind:'raster'};
 }
 
@@ -114,7 +146,7 @@ export function analyzeBitmap(canvas, words=[], options={}) {
   const {width,height}=canvas;
   if (width<15 || height<15 || width*height>12000000) return null;
   const pixels=canvas.getContext('2d').getImageData(0,0,width,height);
-  const icons=detectIcons(pixels);
+  const icons=options.icons || detectIcons(pixels);
   if (!icons.length && (options.iconsOnly || !words.length)) return null;
   if (options.iconsOnly || width<80 || height<60) return {icons};
   const geometry=rasterGeometry(pixels,icons);
