@@ -1,0 +1,183 @@
+/** draw.io 編集データを解析する。座標や AWS の慣例から接続を補わない。 */
+const LIMIT = 16 * 1024 * 1024;
+const aws = new Map(Object.entries({
+  ec2: 'Amazon EC2', ec2_instance: 'EC2 Instance', ec2_auto_scaling: 'EC2 Auto Scaling',
+  lambda: 'AWS Lambda', lambda_function: 'Lambda Function', s3: 'Amazon S3', s3_bucket: 'S3 Bucket',
+  rds: 'Amazon RDS', aurora: 'Amazon Aurora', dynamodb: 'Amazon DynamoDB', elasticache: 'Amazon ElastiCache',
+  cloudfront: 'Amazon CloudFront', route_53: 'Amazon Route 53', route53: 'Amazon Route 53',
+  api_gateway: 'Amazon API Gateway', application_load_balancer: 'Application Load Balancer',
+  network_load_balancer: 'Network Load Balancer', elastic_load_balancing: 'Elastic Load Balancing',
+  nat_gateway: 'NAT Gateway', internet_gateway: 'Internet Gateway', vpc: 'Amazon VPC',
+  group_vpc: 'VPC', group_public_subnet: 'Public Subnet', group_private_subnet: 'Private Subnet',
+  group_region: 'Region', group_aws_cloud: 'AWS Cloud', group_availability_zone: 'Availability Zone',
+  group_auto_scaling_group: 'Auto Scaling Group', group_security_group: 'Security Group',
+  ecs: 'Amazon ECS', eks: 'Amazon EKS', fargate: 'AWS Fargate', sqs: 'Amazon SQS', sns: 'Amazon SNS',
+  simple_queue_service: 'Amazon SQS', simple_notification_service: 'Amazon SNS',
+  cloudwatch: 'Amazon CloudWatch', step_functions: 'AWS Step Functions', eventbridge: 'Amazon EventBridge',
+}));
+
+function xml(text, Parser) {
+  if (text.length > LIMIT || /<!DOCTYPE/i.test(text)) throw new Error('未対応の XML サイズまたは DOCTYPE');
+  const doc = new Parser().parseFromString(text, 'application/xml');
+  if (!doc.documentElement || doc.getElementsByTagName('parsererror').length) throw new Error('不正な draw.io XML');
+  return doc.documentElement;
+}
+
+async function inflate(encoded) {
+  const compressed = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  const decoder = new TextDecoder();
+  let str = '';
+  const reader = stream.getReader();
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      str += decoder.decode(value, { stream: true });
+      if (str.length > LIMIT) throw new Error('draw.io 展開サイズ超過');
+    }
+    return decodeURIComponent(str + decoder.decode());
+  } finally { await reader.cancel(); }
+}
+
+function label(value, html) {
+  if (html) value = value.replace(/<[^>]*>/g, ' ').replace(/&(nbsp|lt|gt|quot|amp|#39);/g,
+    (_, key) => ({ nbsp: ' ', lt: '<', gt: '>', quot: '"', amp: '&', '#39': "'" })[key]);
+  return value.replace(/\s+/g, ' ').trim();
+}
+
+function cellData(cell) {
+  const wrapper = cell.parentNode.nodeName === 'root' ? null : cell.parentNode;
+  const style = Object.fromEntries((cell.getAttribute('style') || '').split(';').filter(Boolean).map(s => s.split('=')));
+  const value = wrapper?.getAttribute('label') ?? cell.getAttribute('value') ?? '';
+  // 図形名や本文に EC2 等が出ても、AWS 固有の名前空間がない限りサービスとして扱わない。
+  const icon = [style.resIcon, style.grIcon, style.shape].find(k => /^mxgraph\.aws\d*\./.test(k)) || '';
+  const shape = style.shape || ['ellipse', 'rhombus', 'swimlane', 'group', 'text'].find(k => k in style) || ''; 
+  const geometry = cell.getElementsByTagName('mxGeometry')[0];
+  return {
+    id: wrapper?.getAttribute('id') || cell.getAttribute('id'), parent: cell.getAttribute('parent'),
+    hidden: cell.getAttribute('visible') === '0', vertex: cell.getAttribute('vertex') === '1',
+    edge: cell.getAttribute('edge') === '1', source: cell.getAttribute('source'), target: cell.getAttribute('target'),
+    label: label(value, style.html === '1'), shape, icon, service: icon ? aws.get(icon.split('.').pop()) || '' : '',
+    geometry: geometry && Object.fromEntries(['x','y','width','height','relative'].map(k => [k, geometry.getAttribute(k)])),
+    style,
+  };
+}
+
+function graph(model, name) {
+  if (model.nodeName !== 'mxGraphModel') throw new Error('mxGraphModel がありません');
+  const cells = Array.from(model.getElementsByTagName('mxCell'), cellData);
+  const byId = new Map(cells.map(c => [c.id, c]));
+  if (byId.size !== cells.length || cells.some(c => !c.id)) throw new Error('図形 ID が重複または欠落しています');
+  const visible = cells.filter(c => {
+    let depth = 0;
+    for (let p = c; p; p = byId.get(p.parent)) {
+      if (p.hidden) return false;
+      if (++depth > 256) throw new Error('図形の親子関係が循環または深すぎます');
+    }
+    return true;
+  });
+  const nodes = [], edges = [], annotations = new Map();
+  for (const c of visible) {
+    if (!c.vertex) continue;
+    const parent = byId.get(c.parent);
+    if (parent?.edge) {
+      if (!annotations.has(parent.id)) annotations.set(parent.id, []);
+      annotations.get(parent.id).push(c.label);
+      continue;
+    }
+    nodes.push({ id: c.id, label: c.label, shape: c.shape, icon: c.icon, service: c.service,
+      parent: parent?.vertex ? parent.id : null, layer: !parent?.vertex ? parent?.label : null,
+      geometry: c.geometry });
+  }
+  const ids = new Set(nodes.map(n => n.id));
+  for (const c of visible) {
+    if (!c.edge) continue;
+    const { startArrow, endArrow, dashed } = c.style;
+    const start = !!startArrow && startArrow !== 'none';
+    // mxGraph の標準 edge は終点に矢印。明示的な none は無方向として保持する。
+    const end = endArrow !== 'none';
+    edges.push({ id: c.id, source: c.source, target: c.target,
+      resolved: ids.has(c.source) && ids.has(c.target), dashed: dashed === '1',
+      direction: start ? (end ? 'both' : 'reverse') : (end ? 'forward' : 'none'),
+      label: [c.label, ...(annotations.get(c.id) || [])].filter(Boolean).join(' / ') });
+  }
+  return { name, nodes, edges };
+}
+
+export async function parseDrawio(text, Parser = globalThis.DOMParser) {
+  const root = xml(text, Parser);
+  if (root.nodeName === 'mxGraphModel') return [graph(root, 'Diagram 1')];
+  if (root.nodeName !== 'mxfile') throw new Error('draw.io ファイルではありません');
+  const diagrams = [];
+  let total = 0;
+  for (const d of Array.from(root.getElementsByTagName('diagram'))) {
+    let model = d.getElementsByTagName('mxGraphModel')[0];
+    if (!model) {
+      const raw = d.textContent.trim();
+      const data = raw.startsWith('<') ? raw : await inflate(raw);
+      total += data.length;
+      if (total > LIMIT) throw new Error('draw.io 展開サイズ超過');
+      model = xml(data, Parser);
+    }
+    diagrams.push(graph(model, d.getAttribute('name') || `Diagram ${diagrams.length + 1}`));
+  }
+  if (!diagrams.length) throw new Error('draw.io の図がありません');
+  return diagrams;
+}
+
+// PDF ページと図の番号は同一とは限らない。文書単位の付録として扱う。
+export async function embeddedDiagrams(doc, env) {
+  const results = [], seen = new Set();
+  async function add(raw, origin) {
+    let text = raw.trim();
+    if (/^%3c/i.test(text)) text = decodeURIComponent(text);
+    if (!/<(?:mxfile|mxGraphModel)\b/.test(text.slice(0, 1024)) || seen.has(text)) return;
+    const diagrams = await parseDrawio(text, env.DOMParser);
+    seen.add(text);
+    results.push(...diagrams.map(d => ({ ...d, origin })));
+  }
+  try {
+    const meta = await doc.getMetadata?.();
+    if (meta?.info?.Subject) await add(meta.info.Subject, 'PDF Subject');
+  } catch (e) { env.warn?.(`PDF 件名の解析を省略: ${e.message}`); }
+  try {
+    const files = await doc.getAttachments?.();
+    for (const [key, file] of files instanceof Map ? files : Object.entries(files || {})) {
+      if (!/\.(drawio|xml|mxfile)$/i.test(file.filename || key)) continue;
+      try {
+        const data = file.content ?? await doc.getAttachmentContent(key);
+        if (data?.length) await add(new TextDecoder().decode(data), `添付: ${file.filename || key}`);
+      } catch (e) { env.warn?.(`添付図の解析を省略: ${e.message}`); }
+    }
+  } catch (e) { env.warn?.(`PDF 添付の取得を省略: ${e.message}`); }
+  return results;
+}
+
+const md = value => String(value || '').replace(/[\r\n]/g, ' ').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/([\\|`])/g, '\\$1');
+const mermaid = value => value.replace(/[^\p{L}\p{N} ._:/-]/gu, c => `#${c.codePointAt(0)};`);
+export function diagramMarkdown(d) {
+  const ids = new Map(d.nodes.map((n, i) => [n.id, `N${i + 1}`]));
+  const lines = [`### draw.io: ${md(d.name)}`, ''];
+  if (d.origin) lines.push(`出典: ${md(d.origin)}（編集データ。PDF 表示内容との一致は未検証）`, '');
+  lines.push('| ID | ラベル | 図形 / アイコン | 図面上の親 / レイヤー |', '| --- | --- | --- | --- |');
+  const flow = ['```mermaid', 'flowchart TD'];
+  for (const n of d.nodes) {
+    const id = ids.get(n.id);
+    lines.push(`| ${id} | ${md(n.label)} | ${md(n.service || n.icon || n.shape)} | ${ids.get(n.parent) || md(n.layer)} |`);
+    const text = [id, n.service || n.icon, n.label].filter(Boolean).join(' ');
+    flow.push(`  ${id}["${mermaid(text)}"]`);
+  }
+  if (d.edges.length) lines.push('', '接続（矢印は図の表記。通信許可や実際の通信方向を意味するとは限りません）:', '');
+  for (const e of d.edges) {
+    const a = ids.get(e.source), b = ids.get(e.target);
+    const arrow = { both: '↔', reverse: '←', forward: '→', none: '―' }[e.direction];
+    lines.push(`- ${a || '接続先不明'} ${arrow} ${b || '接続先不明'}（${e.dashed ? '破線' : '実線'}）${md(e.label)}`);
+    if (!e.resolved) continue;
+    const [from, to] = e.direction === 'reverse' ? [b, a] : [a, b];
+    const link = e.dashed ? { both: '<-.->', none: '-.-' }[e.direction] || '-.->' : { both: '<-->', none: '---' }[e.direction] || '-->';
+    flow.push(`  ${from} ${link}${e.label ? `|"${mermaid(e.label)}"|` : ''} ${to}`);
+  }
+  if (d.nodes.length) lines.push('', ...flow, '```');
+  return lines.join('\n');
+}

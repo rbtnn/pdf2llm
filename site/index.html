@@ -1,0 +1,95 @@
+<!doctype html>
+<html lang="ja">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="description" content="PDF を LLM（テキストのみを扱う AI）が読める Markdown に変換するツール。本文・表・画像内の文字をすべてテキスト化。処理はすべてブラウザ内で完結します。" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:" />
+    <title>PDF / draw.io → LLM 向けテキスト変換</title>
+    <link rel="stylesheet" href="./style.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='sans-serif'%3EPDF%3C/text%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <header class="site-header">
+      <div class="wrap">
+        <h1>PDF → LLM 向けテキスト変換</h1>
+        <p class="lead">
+          本文・表・画像の中の文字をすべてテキストにします。PDF はブラウザ内だけで処理し、どこにも送信しません。
+        </p>
+      </div>
+    </header>
+
+    <main class="wrap">
+      <section class="options" aria-label="変換オプション">
+        <label class="field">
+          <span>OCR</span>
+          <select id="opt-ocr">
+            <option value="auto" selected>自動（テキストが無いページだけ）</option>
+            <option value="always">常に使う</option>
+            <option value="never">使わない</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>OCR 言語</span>
+          <select id="opt-lang">
+            <option value="jpn+eng" selected>日本語 + 英語</option>
+            <option value="jpn">日本語</option>
+            <option value="eng">英語</option>
+          </select>
+        </label>
+
+        <label class="field">
+          <span>ページ範囲</span>
+          <input id="opt-pages" type="text" placeholder="空欄なら全ページ（例: 1-20,30）" inputmode="numeric" />
+        </label>
+
+        <label class="field">
+          <span>パスワード</span>
+          <input id="opt-password" type="password" placeholder="暗号化PDFのみ" autocomplete="off" />
+        </label>
+
+        <div class="checks">
+          <label class="check"><input id="opt-tables" type="checkbox" checked /> 表を Markdown テーブルとして整形する</label>
+          <label class="check"><input id="opt-images" type="checkbox" checked /> 画像・図版の中の文字も OCR する</label>
+        </div>
+      </section>
+
+      <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="PDF / draw.io を選択またはドロップ">
+        <input id="file" type="file" accept="application/pdf,.pdf,.drawio,.xml" multiple hidden />
+        <p class="dz-main">ここに PDF / .drawio / .drawio.xml をドロップ</p>
+        <p class="hint">またはクリックしてファイルを選択（複数選択できます）</p>
+      </section>
+
+      <section id="results" class="results" aria-live="polite"></section>
+
+      <details class="about">
+        <summary>出力仕様と注意点</summary>
+        <div class="about-body">
+          <ul>
+            <li>各ページを <code>## ページ N</code> で区切り、テキストレイヤーがあるページは文字と座標から行・段落を再構成して出力します。</li>
+            <li>テキストレイヤーが無いページ（スキャン PDF など）は、ページを画像にして OCR した結果を出力し、見出しに「(画像から OCR)」と表示します。</li>
+            <li>表は「行 × 列」の格子に並べ直して Markdown テーブル（GFM）にします。列の対応が自動で確定できない崩れたレイアウトの場合は、無理に表にせず空白で桁を合わせたテキストにフォールバックします（誤った対応付けを避けるため）。</li>
+            <li>本文中の図版・グラフは画像ごとに OCR し、<code>&gt; 引用</code> 形式で「画像内テキスト」として添えます。同じ画像が複数ページにある場合は 1 回だけ処理します。</li>
+            <li>OCR は PDF の文字レイヤーではなく画像を見るため、小さな文字や図の中の文字は誤認識することがあります。精度を上げたいときは「常に OCR」ではなく「自動」のまま、該当ページを高解像度で再現した PDF を作って処理するのが確実です。</li>
+            <li>成果物は Markdown ファイル（.md）と JSON（ページ単位の表・画像情報つき）です。JSON はこの画面の「JSON」ボタンから保存できます。</li>
+            <li>draw.io 編集データのある PDF は図面を付録に出力します（ページ範囲指定時を除く）。図面の内容が PDF 本文と異なる場合があります。</li>
+            <li>暗号化 PDF はパスワードを入力してから「再実行」してください。</li>
+          </ul>
+        </div>
+      </details>
+    </main>
+
+    <footer class="site-footer">
+      <div class="wrap">
+        <p>クライアントサイドで完結する静的ツール（GitHub Pages などの静的ホスティングに置くだけ）です。</p>
+      </div>
+    </footer>
+
+    <noscript>
+      <p class="noscript">このツールは JavaScript を有効にしてください。</p>
+    </noscript>
+
+    <script type="module" src="./app.js"></script>
+  </body>
+</html>

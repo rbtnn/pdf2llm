@@ -1,0 +1,9 @@
+<mxfile><diagram name="Web 構成"><mxGraphModel><root>
+  <mxCell id="0"/><mxCell id="1" parent="0"/>
+  <mxCell id="v" parent="1" vertex="1" value="10.0.0.0/16" style="shape=mxgraph.aws4.group;grIcon=mxgraph.aws4.group_vpc;"/>
+  <object id="web" label="Web Server"><mxCell vertex="1" parent="v" style="shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ec2;"><mxGeometry x="50" y="25" width="60" height="60" as="geometry"/></mxCell></object>
+  <mxCell id="db" vertex="1" parent="v" value="PostgreSQL" style="shape=mxgraph.aws4.rds;"/>
+  <mxCell id="edge" edge="1" parent="v" source="web" target="db" style="endArrow=classic;dashed=1;"/>
+  <mxCell id="port" vertex="1" parent="edge" value="TCP:5432"/>
+  <mxCell id="hidden" parent="0" visible="0"/><mxCell id="test" vertex="1" parent="hidden" value="Invisible"/>
+</root></mxGraphModel></diagram></mxfile>

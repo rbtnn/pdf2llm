@@ -1,0 +1,26 @@
+{
+  "name": "pdf2llm",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "PDF を LLM が読める Markdown（本文 + 表 + 画像 OCR）に変換する。ブラウザ/Node CLI 共用",
+  "bin": {
+    "pdf2llm": "./node/cli.mjs"
+  },
+  "scripts": {
+    "cli": "node node/cli.mjs",
+    "postinstall": "node scripts/prepare-site.mjs",
+    "prepare-site": "node scripts/prepare-site.mjs",
+    "test": "node --test tests/drawio.test.mjs && node tests/run.mjs"
+  },
+  "dependencies": {
+    "@tesseract.js-data/eng": "1.0.0",
+    "@tesseract.js-data/jpn": "1.0.0",
+    "@xmldom/xmldom": "0.9.12",
+    "pdfjs-dist": "6.5.438",
+    "tesseract.js": "7.0.0"
+  },
+  "optionalDependencies": {
+    "@napi-rs/canvas": "1.2.1"
+  }
+}

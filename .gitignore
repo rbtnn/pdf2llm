@@ -1,0 +1,17 @@
+node_modules/
+__pycache__/
+*.pyc
+# tesseract.js がカレントに落とす言語データのキャッシュ
+*.traineddata
+*.traineddata.gz
+tmp/
+tmp-*
+*.pdf
+.env
+*.pem
+*.key
+*.password
+*.log
+.DS_Store
+tests/fixtures/
+site/vendor/
