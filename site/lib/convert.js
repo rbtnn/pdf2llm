@@ -1,6 +1,6 @@
 /** Shared browser / Node conversion pipeline. Keep native, OCR and inferred evidence separate. */
 import { parsePageRange } from './core.js';
-import { parseDrawio, embeddedDiagrams, diagramMarkdown } from './drawio.js';
+import { parseDrawio, embeddedDiagrams, diagramMarkdown, drawioSource } from './drawio.js';
 import { structurePage, removeRepeatedMargins } from './layout.js';
 import { recognize } from './recognize.js';
 import { checkCancelled, illustrations, pageRaster, vectorDiagram } from './analyze.js';
@@ -10,7 +10,7 @@ function statsForDocument() {
 }
 
 export async function convertDrawio(bytes, options, env) {
-  const diagrams = await parseDrawio(new TextDecoder().decode(bytes), env.DOMParser);
+  const diagrams = await parseDrawio(await drawioSource(bytes,env.DOMParser), env.DOMParser);
   const selected = parsePageRange(options.pageRange, diagrams.length);
   if (!selected.length) throw new Error('指定範囲に図がありません');
   const pages = selected.map(page => {

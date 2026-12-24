@@ -206,9 +206,9 @@ function createCard(file) {
     btnCopy.textContent = ok ? 'コピーしました' : 'コピー失敗';
     setTimeout(() => (btnCopy.textContent = 'コピー'), 1500);
   };
-  btnMd.onclick = () => download(file.name.replace(/\.(pdf|drawio(?:\.xml)?)$/i, '') + '.md', card.markdown, 'text/markdown');
+  btnMd.onclick = () => download(file.name.replace(/\.(pdf|drawio(?:\.(xml|png|svg))?)$/i, '') + '.md', card.markdown, 'text/markdown');
   btnJson.onclick = () =>
-    download(file.name.replace(/\.(pdf|drawio(?:\.xml)?)$/i, '') + '.json', JSON.stringify(card.json, null, 2), 'application/json');
+    download(file.name.replace(/\.(pdf|drawio(?:\.(xml|png|svg))?)$/i, '') + '.json', JSON.stringify(card.json, null, 2), 'application/json');
   btnCancel.onclick = () => {
     card.cancelled = true;
     card.setState('busy', '中止しています…');
@@ -237,7 +237,7 @@ async function runFile(file, card, passwordOverride) {
   let doc = null;
   try {
     const buffer = await file.arrayBuffer();
-    if (/\.drawio(?:\.xml)?$/i.test(file.name)) {
+    if (/\.drawio(?:\.(xml|png|svg))?$/i.test(file.name)) {
       const result = await convertDrawio(buffer, options, {});
       const md = buildDocument(file.name, file.name, result, { pageCount: result.pageCount });
       card.showResult(md, result, result.pageCount);
@@ -306,7 +306,7 @@ function enqueueRun(file, card, password) {
 }
 
 function handleFiles(fileList) {
-  const files = [...fileList].filter((f) => /\.(pdf|drawio(?:\.xml)?)$/i.test(f.name) || f.type === 'application/pdf');
+  const files = [...fileList].filter((f) => /\.(pdf|drawio(?:\.(xml|png|svg))?)$/i.test(f.name) || f.type === 'application/pdf');
   const rejected = [...fileList].filter((f) => !files.includes(f));
   for (const file of files) {
     const card = createCard(file);

@@ -31,9 +31,8 @@ function xml(text, Parser) {
   return doc.documentElement;
 }
 
-async function inflate(encoded) {
-  const compressed = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
-  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+async function decompress(compressed, format) {
+  const stream = new Blob([compressed]).stream().pipeThrough(new DecompressionStream(format));
   const decoder = new TextDecoder();
   let str = '';
   const reader = stream.getReader();
@@ -44,8 +43,45 @@ async function inflate(encoded) {
       str += decoder.decode(value, { stream: true });
       if (str.length > LIMIT) throw new Error('draw.io 展開サイズ超過');
     }
-    return decodeURIComponent(str + decoder.decode());
+    return str + decoder.decode();
   } finally { await reader.cancel(); }
+}
+
+async function inflate(encoded) {
+  const compressed = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+  return decodeURIComponent(await decompress(compressed, 'deflate-raw'));
+}
+
+// Read only editable diagram metadata, never execute/render imported SVG content.
+export async function drawioSource(input, Parser = globalThis.DOMParser) {
+  const data = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const decode = a => new TextDecoder().decode(a);
+  let text = '';
+  if (data[0] === 137 && decode(data.subarray(1,4)) === 'PNG') {
+    const view = new DataView(data.buffer, data.byteOffset, data.byteLength);
+    for (let p=8; p+12<=data.length;) {
+      const n = view.getUint32(p), type=decode(data.subarray(p+4,p+8));
+      if (p+12+n>data.length) throw Error('PNG データが途中で切れています');
+      const chunk = data.subarray(p+8,p+8+n);
+      if (type==='tEXt' || type==='zTXt') {
+        const zero=chunk.indexOf(0);
+        if (zero>0 && ['mxGraphModel','mxfile'].includes(decode(chunk.subarray(0,zero)))) {
+          text=type==='zTXt' ? await decompress(chunk.subarray(zero+2),'deflate') : decode(chunk.subarray(zero+1));
+          break;
+        }
+      }
+      p+=12+n;
+    }
+    if (!text) throw Error('PNG に draw.io 編集データがありません');
+  } else {
+    text=decode(data).trim();
+    if (/<svg\b/i.test(text.slice(0,1024)) && !/<(?:mxfile|mxGraphModel)\b/.test(text.slice(0,1024))) {
+      const svg=xml(text.replace(/<!DOCTYPE svg[^>]*>/i,''), Parser);
+      text=svg.getAttribute('content') || '';
+      if (!text) throw Error('SVG に draw.io 編集データがありません');
+    }
+  }
+  return /^%3c/i.test(text) ? decodeURIComponent(text) : text;
 }
 
 function label(value, html) {
@@ -56,7 +92,10 @@ function label(value, html) {
 
 function cellData(cell) {
   const wrapper = cell.parentNode.nodeName === 'root' ? null : cell.parentNode;
-  const style = Object.fromEntries((cell.getAttribute('style') || '').split(';').filter(Boolean).map(s => s.split('=')));
+  const style = Object.fromEntries((cell.getAttribute('style') || '').split(';').filter(Boolean).map(s => {
+    const i = s.indexOf('=');
+    return i === -1 ? [s, '1'] : [s.slice(0,i), s.slice(i+1)];
+  }));
   const value = wrapper?.getAttribute('label') ?? cell.getAttribute('value') ?? '';
   // 図形名や本文に EC2 等が出ても、AWS 固有の名前空間がない限りサービスとして扱わない。
   const icon = [style.resIcon, style.grIcon, style.shape].find(k => /^mxgraph\.aws\d*\./.test(k)) || '';
@@ -152,10 +191,10 @@ export async function embeddedDiagrams(doc, env) {
   try {
     const files = await doc.getAttachments?.();
     for (const [key, file] of files instanceof Map ? files : Object.entries(files || {})) {
-      if (!/\.(drawio|xml|mxfile)$/i.test(file.filename || key)) continue;
+      if (!/\.(drawio(?:\.(?:png|svg))?|xml|mxfile)$/i.test(file.filename || key)) continue;
       try {
         const data = file.content ?? await doc.getAttachmentContent(key);
-        if (data?.length) await add(new TextDecoder().decode(data), `添付: ${file.filename || key}`);
+        if (data?.length) await add(await drawioSource(data,env.DOMParser), `添付: ${file.filename || key}`);
       } catch (e) { env.warn?.(`添付図の解析を省略: ${e.message}`); }
     }
   } catch (e) { env.warn?.(`PDF 添付の取得を省略: ${e.message}`); }
@@ -172,13 +211,29 @@ export function diagramMarkdown(d) {
   if (d.origin) lines.push(`出典: ${md(d.origin)}（編集データ。PDF 表示内容との一致は未検証）`, '');
   lines.push('| ID | ラベル | 図形 / アイコン | 図面上の親 / レイヤー |', '| --- | --- | --- | --- |');
   const flow = ['```mermaid', 'flowchart TD'];
+  const children = new Map();
+  for (const node of d.nodes) {
+    const parent=ids.has(node.parent) ? node.parent : null;
+    if (!children.has(parent)) children.set(parent, []);
+    children.get(parent).push(node);
+  }
   for (const n of d.nodes) {
     const id = ids.get(n.id);
     const score = n.similarity ? `（類似度 ${n.similarity}）` : '';
     lines.push(`| ${id} | ${md(n.label)} | ${md(n.service || n.icon || n.shape)}${score} | ${ids.get(n.parent) || md(n.layer)} |`);
-    const text = [id, n.service || n.icon, n.label].filter(Boolean).join(' ');
-    flow.push(`  ${id}["${mermaid(text)}"]`);
   }
+  function group(parent,indent) {
+    for (const n of children.get(parent) || []) {
+      const id=ids.get(n.id);
+      const text=[id,n.service || n.icon,n.label].filter(Boolean).join(' ');
+      if (children.has(n.id)) {
+        flow.push(`${indent}subgraph ${id}["${mermaid(text)}"]`);
+        group(n.id,indent+'  ');
+        flow.push(`${indent}end`);
+      } else flow.push(`${indent}${id}["${mermaid(text)}"]`);
+    }
+  }
+  group(null,'  ');
   if (d.edges.length) lines.push('', '接続（矢印は図の表記。通信許可や実際の通信方向を意味するとは限りません）:', '');
   for (const e of d.edges) {
     const a = ids.get(e.source), b = ids.get(e.target);

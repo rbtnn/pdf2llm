@@ -1,6 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { deflateRawSync } from 'node:zlib';
+import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
+import { createCanvas } from '@napi-rs/canvas';
 import { readFileSync } from 'node:fs';
 import { convertDrawio, convertPdf } from '../site/lib/convert.js';
 import { createNodeEnv, loadDocument, pdfjs } from '../node/env-node.js';
@@ -64,6 +65,26 @@ test('ordinary PDF retains body, table cell spaces, and does not generate diagra
     assert.match(result.markdown, /Quarterly Operations Note/);
     assert.doesNotMatch(result.markdown, /AWS|Amazon|draw\.io|mermaid/);
   } finally { await doc.loadingTask.destroy(); }
+});
+
+test('read a draw.io SVG content attribute without rendering its contents', async()=>{
+  const encoded=source.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
+  const svg=bytes(`<svg xmlns="http://www.w3.org/2000/svg" content="${encoded}"/>`);
+  const result=await convertDrawio(svg,{},env);
+  assert.match(result.markdown,/subgraph N1/);
+  assert.match(result.markdown,/Amazon EC2/);
+});
+
+for (const type of ['tEXt','zTXt']) test(`read editable PNG ${type}`, async()=>{
+  const image=createCanvas(5,5).toBuffer('image/png');
+  const text=bytes(encodeURIComponent(source));
+  const data=Buffer.concat([Buffer.from('mxGraphModel\0'), type==='zTXt'?Buffer.concat([Buffer.of(0),deflateSync(text)]):text]);
+  const chunk=Buffer.alloc(data.length+12);
+  chunk.writeUInt32BE(data.length);chunk.write(type,4);data.copy(chunk,8);
+  chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);
+  const result=await convertDrawio(Buffer.concat([image.subarray(0,-12),chunk,image.subarray(-12)]),{},env);
+  assert.match(result.markdown,/TCP:5432/);
+  await assert.rejects(()=>convertDrawio(image,{},env),/編集データ/);
 });
 
 test('multiple sheets, compressed XML and page filtering', async () => {

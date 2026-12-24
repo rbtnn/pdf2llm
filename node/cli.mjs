@@ -53,7 +53,7 @@ function collectFiles(inputs) {
     }
     if (st.isDirectory()) {
       for (const name of fs.readdirSync(input).sort()) {
-        if (/\.(pdf|drawio(?:\.xml)?)$/i.test(name)) out.push(path.join(input, name));
+        if (/\.(pdf|drawio(?:\.(xml|svg|png))?)$/i.test(name)) out.push(path.join(input, name));
       }
     } else {
       out.push(input);
@@ -157,7 +157,7 @@ async function main() {
 
   for (const file of files) {
     const bytes = new Uint8Array(fs.readFileSync(file));
-    const drawio = /\.drawio(?:\.xml)?$/i.test(file);
+    const drawio = /\.drawio(?:\.(xml|svg|png))?$/i.test(file);
     let doc;
     try {
       if (!drawio) doc = await loadDocument(bytes, password);
@@ -201,7 +201,7 @@ async function main() {
     if (values.verbose) process.stderr.write('\n');
 
     const pageCount = result.pageCount ?? doc.numPages;
-    const stem = path.basename(file).replace(/\.(pdf|drawio(?:\.xml)?)$/i, '');
+    const stem = path.basename(file).replace(/\.(pdf|drawio(?:\.(xml|svg|png))?)$/i, '');
     const markdown = buildDocument(path.basename(file), path.resolve(file), result, {
       pageCount,
     });
