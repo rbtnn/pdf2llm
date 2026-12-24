@@ -2,11 +2,26 @@
 
 PDF・PNG・JPEG・draw.io の内容を、画像を扱えない AI にも渡せる **Markdown** と **JSON** に変換します。一般文書、表、スキャン、技術資料が対象です。図面では、AWS のサービスアイコンの照合と、図形や矢印に基づく接続候補の抽出も行います。
 
-**[ブラウザで使う](https://rbtnn.github.io/pdf2llm/)** · [動作検証と制約](docs/verification.md) · [依存資産](THIRD_PARTY.md)
+**[Windows x64 版をダウンロード](https://github.com/rbtnn/pdf2llm/releases/latest)** · **[ブラウザで使う](https://rbtnn.github.io/pdf2llm/)** · [動作検証と制約](docs/verification.md) · [依存資産](THIRD_PARTY.md)
 
 - ファイルはブラウザ内またはローカル CLI で処理します。LLM、外部推論 API、GPU は不要です。
-- OCR は Tesseract の日本語・英語の学習済みデータを使用します。生成 AI に説明文や設定値を作らせる機能はありません。
+- 日本語・英語 OCR は Rust 版では PP-OCR と RTen、ブラウザ・Node・Python 版では Tesseract を使用します。生成 AI に説明文や設定値を作らせる機能はありません。
 - 出力はテキストだけで読めます。図の表現にはノード一覧、接続一覧、Mermaid を併用します。**Terraform や AWS 設定は生成しません。**
+
+## Windows x64 / Rust CLI
+
+[Releases](https://github.com/rbtnn/pdf2llm/releases) の `pdf2llm.exe` を1つダウンロードしてください。PDF 解析から日本語・英語 OCR、AWS アイコン照合まで内蔵しており、実行時に追加ファイル、Poppler、Tesseract、Python、Node.js は不要です。EXE は未署名です。
+
+```powershell
+.\pdf2llm.exe document.pdf
+.\pdf2llm.exe --json -o output diagram.png topology.drawio
+.\pdf2llm.exe --jobs 4 --ocr never --no-images --no-diagrams -o output documents
+.\pdf2llm.exe --help
+```
+
+出力先に同名ファイルがあると上書きされます。指定がない場合、入力と同じ場所に Markdown を保存します。図形や OCR の結果は原図と照合してください。
+
+[CLI の仕様・Rust ビルド手順](rust/README.md) · [200文書の測定](bench/README.md) · [Rust 版のライセンス表示](rust/THIRD_PARTY_NOTICES.txt)
 
 ## ブラウザ版
 
@@ -107,7 +122,7 @@ flowchart TD
 
 ## Python CLI（軽量版）
 
-Poppler と Tesseract を使う独立した変換版です。PNG / JPEG 単体は Tesseract のみで直接 OCR できます。本文、空白に基づく表、画像 OCR に対応します。**図面解析・AWS 照合・新しいレイアウト処理にはブラウザまたは Node を使用してください。** JSON の形式も異なります。
+Poppler と Tesseract を使う独立した変換版です。PNG / JPEG 単体は Tesseract のみで直接 OCR できます。本文、空白に基づく表、画像 OCR に対応します。**図面解析・AWS 照合には Rust、ブラウザまたは Node を使用してください。** JSON の形式も異なります。
 
 ```sh
 # Alpine の例
@@ -115,12 +130,6 @@ apk add --no-cache poppler-utils poppler-data tesseract-ocr tesseract-ocr-data-j
 python3 pdf2llm.py --json -o output/ document.pdf photo.jpeg
 python3 pdf2llm.py --ocr never --pages 1-3 document.pdf
 ```
-
-## Rust CLI（実験版）
-
-文字情報のある PDF の一括変換用に、[Rust + Poppler の CLI](rust/README.md) を追加しました。`--jobs 4` でファイル間を並列化できます。OCR・画像・AWS 構成図には引き続きブラウザ版または Node 版を使ってください。
-
-[opendataloader-bench 200文書の測定結果・再現手順](bench/README.md)
 
 ## 開発・公開
 

@@ -1,36 +1,62 @@
-# pdf2llm-rs — ネイティブ CLI 試作版
+# pdf2llm — Windows x64 / Rust CLI
 
-テキストレイヤーのある PDF をローカルで Markdown にします。PDF のデコードは **Poppler の `pdftohtml`** を文書ごとに起動。Rust は XML から文字と書式を取得し、行・見出し・段組み・空白で区切られた表・等幅ブロックを復元します。ネットワークや LLM は使いません。
+**[Windows x64 版をダウンロード](https://github.com/rbtnn/pdf2llm/releases/latest)** · [利用条件・依存資産](THIRD_PARTY_NOTICES.txt)
 
-既存のブラウザ・Node・Python 版を置き換えません。画像・スキャン・draw.io・AWS 構成図・結合セルの罫線解析・JSON・パスワード指定には既存の対応版を使用してください。テキストのないページでは標準エラーに警告します。段組みや複数行セルは誤認することがあります。PDF 内の HTML 風文字列を実行する機能はありませんが、変換結果は原本と同じく信頼できない入力として扱ってください。
+配布物のうち実行に必要なのは `pdf2llm.exe` だけです。PDF 読み取り、画像処理、図面の解析、OCR 推論を Rust で行います。Poppler / `pdftohtml`、Python、Node.js、.NET、Tesseract、ONNX Runtime、GPU、外部 DLL の追加配布、初回のモデルダウンロードは不要です。Windows 標準のシステム DLL は使います。コード署名なしのため、実行時に Windows の警告が出ることがあります。
+
+## 使い方（PowerShell）
+
+```powershell
+.\pdf2llm.exe --help
+.\pdf2llm.exe report.pdf
+.\pdf2llm.exe --json -o output architecture.png network.drawio
+.\pdf2llm.exe --pages 2-4,8 --password-file password.txt -o output protected.pdf
+.\pdf2llm.exe --jobs 4 --ocr never --no-images --no-diagrams -o output documents
+.\pdf2llm.exe --body -o - article.pdf
+.\pdf2llm.exe --licenses
+```
+
+- `.pdf`、`.png`、`.jpg`、`.jpeg`、`.drawio`、`.drawio.xml`、編集データ入り `.drawio.svg` に対応。`.drawio.png` も通常の PNG も、編集用 XML があれば画像より優先します。
+- ファイルを複数指定するか、ディレクトリ直下を一括処理できます。既定では入力と同じ場所に `.md` を**上書き**します。`-o` に新しい出力ディレクトリを推奨します。同じ実行内で出力名が重複した場合は処理前にエラーにします。
+- `-o -` は1ファイルの Markdown のみ。`--json` はファイル出力時に JSON を併記。`--body` は本文だけの出力で見出しや図の補足を省くため、構成図の解析には通常の出力を使用してください。
+- `--jobs 1` が既定。独立したファイル間の並列化で、単一 PDF のページ間ではありません。特に画像を多く含む場合はメモリ使用量に注意してください。
+- `--pages` は1始まり。PDF でページを限定した場合、別ページの編集データ混入を避けるため添付図面を取り込みません。
+- `--ocr auto` が既定。画像を読み取り、文字情報がないページでは必要に応じページを描画します。`--ocr never` は文字認識を無効化。`--ocr always` はページ全体を OCR し、ネイティブの本文があっても照合用に残します。
+- `--no-images` は本文中の画像解析を止めます。スキャンページの OCR や単体画像の入力は別です。`--max-ocr-images 40` は PDF 内の画像 OCR の上限で、ページ OCR は含みません。
+- `--no-diagrams` は PDF・画像の推定図や埋め込み図の出力を止めます。`--no-tables` は PDF の表認識を無効化。`--remove-margins` は PDF エンジンの反復ヘッダー・フッター除去を有効化します。
+- `--password-file` は UTF-8 のテキストファイルです。パスワードは JSON に格納しません。暗号化方式によっては開けません。
+
+## 抽出の根拠と限界
+
+PDFOxide で文書構造・文字・描画命令・画像を取得します。本文の表が崩れる場合は、位置情報から再構成した複数列の表を補助的に使います。元の図面の接続関係が残る draw.io は XML の ID と矢印を優先します。PDF の件名や添付に編集データがあれば、表示ページの内容と異なる可能性を明記して付録にします。
+
+AWS のアイコンは 301 種・903 個の数値特徴量と照合します。画像や PDF 上の接続・包含は**推定**です。ラベルの近接、低解像度、交差、回転、破線、アイコンの世代で誤りや抜けがあります。接続が曖昧な分岐は共有線として表示する場合があります。AWS の設定や IAM 権限を推論する機能ではありません。
+
+JSON の `pages[].markdown` は本文、`spans` は文字領域、`tables` は表とセル、`graphs` は図面、`images[]` は画像内の OCR・図面、`figure_alt` は PDF の図の代替テキスト、文書の `diagrams` は添付の編集用データです。`warnings` も確認してください。ページ内の単位は `unit` 参照。画像内はピクセル、draw.io はグループ相対座標。JS 版と JSON の形式は同一ではありません。
+
+OCR は日本語と英語を含む PP-OCR の学習済み重みを RTen で CPU 推論します。LLM は使いません。小さな文字、縦書き、コード、数値、固有名詞、複雑な表は原本との照合が必要です。大きな画像は処理量を制限します（図形推定は原則 12 MP 以下、単体の画像入力は 40 MP 以下）。
 
 ## ビルド
 
-Rust / Cargo と `pdftohtml`（Debian 系なら `poppler-utils`、Alpine なら `poppler-utils poppler-data`）を用意します。Poppler は同梱しません。日本語の PDF では CMap データも必要になる場合があります。
+Rust stable と Cargo を使用します。`rust/` 内だけでビルド・テストできます。ソースからの初回ビルドでは crates.io の依存取得が必要です。モデルは同梱済みです。
 
 ```sh
-# リポジトリのルートで実行
-cargo build --release --locked --manifest-path rust/Cargo.toml
-rust/target/release/pdf2llm-rs --help
-rust/target/release/pdf2llm-rs -o - report.pdf
-rust/target/release/pdf2llm-rs --body -o output/ report.pdf
-rust/target/release/pdf2llm-rs --jobs 4 -o output/ documents/
+cd rust
+cargo build --release --locked
+cargo test --release --locked
+# 依存取得後はネットワークなしでもビルド可能
+cargo build --release --offline --locked
 ```
 
-- 初回ビルドは依存パッケージの取得が必要です。準備後は `cargo build --offline --release --locked` で再ビルドできます（`rust/` 内）。実行時にはバイナリと Poppler が必要です。
-- 既定では PDF と同じ場所に `.md` を**上書き**します。`-o` に新しい出力ディレクトリを指定することを推奨します。1回の実行で同じ出力パスになる場合は変換前にエラーにします。
-- ディレクトリ直下の PDF が対象です。既定の並列数は 1。`--jobs` は独立した文書間だけを並列化します。メモリ消費と Poppler のプロセス数も増えます。
-- `--body` は文書名、ページ見出しと空ページのプレースホルダーを省きます。`-o -` は1文書のみ指定可能です。
+Windows x64 MSVC 版（ビルド時のみ MSVC リンカー等が必要）:
 
-## テスト
-
-```sh
-# 単体テストだけなら Node は不要
-cargo test --release --locked --manifest-path rust/Cargo.toml --bin pdf2llm-rs
-# 統合テストでは既存の自作 PDF を利用
-npm ci
-node tests/make-fixtures.mjs
-cargo test --release --locked --manifest-path rust/Cargo.toml
+```powershell
+cd rust
+$env:RUSTFLAGS='-C target-feature=+crt-static'
+cargo build --release --locked --target x86_64-pc-windows-msvc
+.\tests\windows-smoke.ps1 -Exe .\target\x86_64-pc-windows-msvc\release\pdf2llm.exe -Data .\tests\data
 ```
 
-[速度・品質の測定方法](../bench/README.md)
+`v` で始まるバージョンタグの push で Windows 上でテストし、通過した EXE・SHA-256・ライセンス表示を GitHub Releases に公開します。テストデータは本プロジェクトで生成したサンプルです。
+
+[ベンチマーク](../bench/README.md) · [モデルの入手元とハッシュ](models/README.md)

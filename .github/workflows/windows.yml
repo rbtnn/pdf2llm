@@ -1,0 +1,64 @@
+name: Windows x64 CLI
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 55
+    env:
+      RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_DIR: ${{ github.workspace }}\target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Compile Rust CLI and run tests
+        working-directory: rust
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +stable test --release --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          cargo +stable build --release --locked --target x86_64-pc-windows-msvc
+      - name: Check standalone EXE, version and SHA-256
+        shell: pwsh
+        run: |
+          $exe = (Resolve-Path 'target/x86_64-pc-windows-msvc/release/pdf2llm.exe').Path
+          $version = (& $exe --version).Split(' ')[1]
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and "v$version" -ne $env:GITHUB_REF_NAME) { throw 'Tag does not match Cargo.toml' }
+          & ./rust/tests/windows-smoke.ps1 -Exe $exe -Data ./rust/tests/data
+          New-Item -ItemType Directory -Path dist | Out-Null
+          Copy-Item $exe dist/pdf2llm.exe
+          Copy-Item rust/THIRD_PARTY_NOTICES.txt dist/
+          $hash = (Get-FileHash $exe -Algorithm SHA256).Hash.ToLowerInvariant()
+          "$hash  pdf2llm.exe" | Set-Content -Encoding ascii dist/pdf2llm.exe.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-x64
+          path: dist/*
+          if-no-files-found: error
+  publish:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: windows
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-x64
+      - name: Publish tested binary
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sha256sum --check pdf2llm.exe.sha256
+          gh release create "$GITHUB_REF_NAME" pdf2llm.exe pdf2llm.exe.sha256 THIRD_PARTY_NOTICES.txt \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --title "pdf2llm $GITHUB_REF_NAME — Windows x64" \
+            --notes 'Download pdf2llm.exe for Windows x64. Standalone unsigned Rust CLI with offline Japanese / English OCR. No Poppler, Tesseract, Node, Python, GPU or external inference service required. Run pdf2llm.exe --help for options. Check inferred connections and OCR against the original. The SHA-256 file and notices are provided separately for verification.'
