@@ -15,16 +15,17 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { createCanvas } from '@napi-rs/canvas';
+import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { pdfjs, pdfjsAssetPaths } from '../node/env-node.js';
 import { renderPageToCanvas } from '../site/lib/pdftext.js';
-import { buildSamplePdf, imagesToPdf, buildTextAndImagePdf } from './sample-pdf.mjs';
+import { buildSamplePdf, imagesToPdf, buildTextAndImagePdf, vectorSample } from './sample-pdf.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fixtures = path.join(here, 'fixtures');
 fs.mkdirSync(fixtures, { recursive: true });
 
-const password = process.env.SAMPLE_PDF_PASSWORD || 'sample-password';
+const password = 'sample-password';
+fs.writeFileSync(path.join(fixtures, 'vector.pdf'), vectorSample());
 
 // 1) テキスト + 表のサンプル
 const sample = buildSamplePdf();
@@ -58,6 +59,7 @@ console.log(`wrote sample-encrypted.pdf (${(encrypted.length / 1024).toFixed(1)}
 
 // 4) テキスト + 埋め込み図版（図の中の文字を OCR する経路のテスト用）
 {
+  GlobalFonts.registerFromPath(path.join(pdfjsAssetPaths().standardFontDataUrl,'LiberationSans-Regular.ttf'), 'FixtureSans');
   const w = 600;
   const h = 220;
   const canvas = createCanvas(w, h);
@@ -65,9 +67,9 @@ console.log(`wrote sample-encrypted.pdf (${(encrypted.length / 1024).toFixed(1)}
   ctx.fillStyle = '#ffffff';
   ctx.fillRect(0, 0, w, h);
   ctx.fillStyle = '#111111';
-  ctx.font = 'bold 26px sans-serif';
+  ctx.font = '26px FixtureSans';
   ctx.fillText('Figure A: throughput by week', 20, 48);
-  ctx.font = '20px sans-serif';
+  ctx.font = '20px FixtureSans';
   ctx.fillText('Week 1   12.5', 30, 100);
   ctx.fillText('Week 2   18.0', 30, 140);
   ctx.fillText('Week 3   21.5', 30, 180);

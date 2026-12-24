@@ -11,7 +11,8 @@
     "cli": "node node/cli.mjs",
     "postinstall": "node scripts/prepare-site.mjs",
     "prepare-site": "node scripts/prepare-site.mjs",
-    "test": "node --test tests/drawio.test.mjs && node tests/run.mjs"
+    "test": "node tests/make-fixtures.mjs && node --test tests/*.test.mjs && node tests/run.mjs",
+    "test:browser": "node tests/browser-check.mjs"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",

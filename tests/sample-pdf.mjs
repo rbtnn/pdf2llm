@@ -87,6 +87,27 @@ function buildEncryptionState(userPassword, ownerPassword, fileId, permissions =
  * オブジェクトの配列から PDF を組み立てる。
  * @param {Array<{num:number, body:Buffer|string}>} objects
  */
+export function vectorSample() {
+  const content = [
+    'q 1 0 0 1 20 40 cm',
+    '10 90 390 160 re S',
+    '25 135 90 50 re S 270 135 100 50 re S',
+    'q [5 2] 0 d 115 160 m 260 160 l S Q',
+    '260 155 m 270 160 l 260 165 l h f',
+    textLine(25,230,'Group A'), textLine(40,155,'Frontend'), textLine(290,155,'Backend'), textLine(168,168,'HTTP:8080'),
+    '10 5 220 60 re S 120 5 m 120 65 l S 10 35 m 230 35 l S',
+    textLine(20,45,'Unit price'),textLine(140,45,'Count'),textLine(20,15,'3.25'),textLine(145,15,'5'),
+    'Q',
+  ].join('\n');
+  return serializePdf([
+    {num:1,body:'<< /Type /Catalog /Pages 2 0 R >>'},
+    {num:2,body:'<< /Type /Pages /Kids [3 0 R] /Count 1 >>'},
+    {num:3,body:'<< /Type /Page /Parent 2 0 R /MediaBox [0 0 440 320] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >>'},
+    {num:4,body:`<< /Length ${content.length} >>\nstream\n${content}\nendstream`},
+    {num:5,body:'<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>'},
+  ],{rootId:1});
+}
+
 function serializePdf(objects, { rootId, fileId, encryptId }) {
   const chunks = [Buffer.from('%PDF-1.4\n%\xE2\xE3\xCF\xD3\n', 'latin1')];
   const offsets = new Map();
