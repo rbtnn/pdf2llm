@@ -123,6 +123,21 @@ const summary = (r) => (r.stdout || '').trim().split('\n').pop();
   check('no-tables: 表にせずテキストにする', /tables=0/.test(summary(r)) && md.includes('Blue widget'));
 }
 
+// Standalone images must not be discarded by the PDF attachment filters.
+{
+  const names = ['direct-image.png','direct-photo.jpg','direct-camera.JPEG'];
+  const r = convert(['--lang','eng','--json','--no-images',...names.map(fixture)]);
+  check('image files: mixed PNG/JPG/JPEG batch', r.status === 0, r.status ? r.stderr : '');
+  for (const name of names) {
+    const stem = path.parse(name).name;
+    const page = JSON.parse(read(stem + '.json')).pages[0];
+    check(`image files: ${name}`, page.input === 'image' && page.unit === 'px' && page.width === 600 &&
+      page.height === 220 && /throughput by week/i.test(read(stem + '.md')));
+  }
+  const invalid = run(['-o','-','--pages','2',fixture(names[0])]);
+  check('image files: reject invalid page', invalid.status !== 0 && invalid.stderr.includes('1ページ'));
+}
+
 fs.rmSync(tmp, { recursive: true, force: true });
 
 const failed = results.filter((r) => !r.ok);

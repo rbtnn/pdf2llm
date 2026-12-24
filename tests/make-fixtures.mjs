@@ -74,6 +74,9 @@ console.log(`wrote sample-encrypted.pdf (${(encrypted.length / 1024).toFixed(1)}
   ctx.fillText('Week 2   18.0', 30, 140);
   ctx.fillText('Week 3   21.5', 30, 180);
   const jpeg = canvas.toBuffer('image/jpeg', 92);
+  fs.writeFileSync(path.join(fixtures, 'direct-image.png'), canvas.toBuffer('image/png'));
+  fs.writeFileSync(path.join(fixtures, 'direct-photo.jpg'), jpeg);
+  fs.writeFileSync(path.join(fixtures, 'direct-camera.JPEG'), jpeg);
   const figPdf = buildTextAndImagePdf(jpeg, { pxWidth: w, pxHeight: h });
   fs.writeFileSync(path.join(fixtures, 'figure-sample.pdf'), figPdf);
   console.log(`wrote figure-sample.pdf (${(figPdf.length / 1024).toFixed(1)} kB)`);

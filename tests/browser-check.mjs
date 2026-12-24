@@ -189,6 +189,14 @@ async function main() {
     await preview.locator('select').selectOption('0');
     await page.waitForFunction(()=>document.querySelector('.card:nth-child(6) .analysis-preview p').textContent.includes('読み順'),null,{timeout:10000});
     check('vector: 本文・表に切り替え', await preview.locator('canvas').isVisible());
+    await page.selectOption('#opt-lang','eng');
+    await page.setInputFiles('#file', ['direct-image.png','direct-photo.jpg','direct-camera.JPEG'].map(name=>path.join(fixtures,name)));
+    await waitOk(9,60000);
+    const images=(await outputs()).slice(6);
+    check('画像ファイル: PNG/JPG/JPEG 混在 OCR', images.length===3 && images.every(m=>/throughput by week/i.test(m)));
+    await page.locator('.card:nth-child(7) summary').click();
+    await page.waitForSelector('.card:nth-child(7) canvas:visible',{timeout:10000});
+    check('画像ファイル: プレビュー', await page.locator('.card:nth-child(7) canvas').isVisible());
     check('JS エラー・外部通信なし', errors.length === 0, errors.slice(0, 3).join(' / '));
   } finally {
     await browser.close();

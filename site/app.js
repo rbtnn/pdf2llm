@@ -6,7 +6,8 @@
  * - PDF は外部へ送信しない（依存資産も同一サイト内）
  */
 
-import { convertPdf, convertDrawio, buildDocument } from './lib/convert.js';
+import { inputKind, outputStem } from './lib/input.js';
+import { convertPdf, convertDrawio, convertImage, buildDocument } from './lib/convert.js';
 import { createBrowserEnv, openDocument, setOcrLogger } from './lib/env-browser.js';
 
 import { mountPreview } from './lib/preview.js';
@@ -206,9 +207,9 @@ function createCard(file) {
     btnCopy.textContent = ok ? 'コピーしました' : 'コピー失敗';
     setTimeout(() => (btnCopy.textContent = 'コピー'), 1500);
   };
-  btnMd.onclick = () => download(file.name.replace(/\.(pdf|drawio(?:\.(xml|png|svg))?)$/i, '') + '.md', card.markdown, 'text/markdown');
+  btnMd.onclick = () => download(outputStem(file.name) + '.md', card.markdown, 'text/markdown');
   btnJson.onclick = () =>
-    download(file.name.replace(/\.(pdf|drawio(?:\.(xml|png|svg))?)$/i, '') + '.json', JSON.stringify(card.json, null, 2), 'application/json');
+    download(outputStem(file.name) + '.json', JSON.stringify(card.json, null, 2), 'application/json');
   btnCancel.onclick = () => {
     card.cancelled = true;
     card.setState('busy', '中止しています…');
@@ -227,7 +228,7 @@ async function runFile(file, card, passwordOverride) {
   card.cancelled = false;
   card.clearRetry();
   card.clearWarnings();
-  card.setProgress(0, 'PDF を読み込んでいます…');
+  card.setProgress(0, 'ファイルを読み込んでいます…');
   card.buttons.cancel.hidden = false;
   card.buttons.copy.disabled = true;
   card.buttons.md.disabled = true;
@@ -237,14 +238,7 @@ async function runFile(file, card, passwordOverride) {
   let doc = null;
   try {
     const buffer = await file.arrayBuffer();
-    if (/\.drawio(?:\.(xml|png|svg))?$/i.test(file.name)) {
-      const result = await convertDrawio(buffer, options, {});
-      const md = buildDocument(file.name, file.name, result, { pageCount: result.pageCount });
-      card.showResult(md, result, result.pageCount);
-      return;
-    }
-    // pdf.js はバッファを転送して消費するのでコピーを渡す
-    doc = await openDocument(new Uint8Array(buffer.slice(0)), password);
+    const kind = inputKind(file.name, file.type);
     const env = createBrowserEnv({
       lang: options.lang,
       onProgress: (info) => {
@@ -263,17 +257,17 @@ async function runFile(file, card, passwordOverride) {
       onWarn: (message) => card.addWarning(message),
     });
 
-    const result = await convertPdf(
-      doc,
-      {
-        ...options,
-        cancelled: () => card.cancelled,
-      },
-      env,
-    );
-
-    const markdown = buildDocument(file.name, file.name, result, { pageCount: doc.numPages });
-    card.showResult(markdown, result, doc.numPages);
+    options.cancelled = () => card.cancelled;
+    let result;
+    if (kind === 'image') result = await convertImage(buffer, options, env);
+    else if (kind === 'drawio') result = await convertDrawio(buffer, options, env);
+    else {
+      doc = await openDocument(new Uint8Array(buffer), password);
+      result = await convertPdf(doc, options, env);
+    }
+    const pageCount = result.pageCount ?? doc.numPages;
+    const markdown = buildDocument(file.name, file.name, result, { pageCount });
+    card.showResult(markdown, result, pageCount);
   } catch (e) {
     if (e && e.name === 'PasswordException') {
       card.setState('err', 'パスワードが必要です（暗号化 PDF）');
@@ -306,7 +300,7 @@ function enqueueRun(file, card, password) {
 }
 
 function handleFiles(fileList) {
-  const files = [...fileList].filter((f) => /\.(pdf|drawio(?:\.(xml|png|svg))?)$/i.test(f.name) || f.type === 'application/pdf');
+  const files = [...fileList].filter((f) => inputKind(f.name,f.type));
   const rejected = [...fileList].filter((f) => !files.includes(f));
   for (const file of files) {
     const card = createCard(file);
@@ -316,7 +310,7 @@ function handleFiles(fileList) {
   }
   if (rejected.length) {
     const card = createCard(rejected[0]);
-    card.setState('err', `PDF / draw.io 以外は処理できません: ${rejected.map((f) => f.name).join(', ')}`);
+    card.setState('err', `PDF / PNG / JPEG / draw.io 以外は処理できません: ${rejected.map((f) => f.name).join(', ')}`);
     card.el.querySelector('.actions').remove();
     results.append(card.el);
   }

@@ -5,9 +5,9 @@
     <base href="./site/" />
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="description" content="PDF・draw.io を Markdown と JSON に変換。本文・表・画像内の文字・AWS 構成図をブラウザ内で解析します。" />
+    <meta name="description" content="PDF・PNG・JPEG・draw.io を Markdown と JSON に変換。本文・表・画像内の文字・AWS 構成図をブラウザ内で解析します。" />
     <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self' blob: data:; worker-src 'self' blob:; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; font-src 'self' blob: data:" />
-    <title>pdf2llm — PDF / draw.io → Markdown</title>
+    <title>pdf2llm — PDF / PNG / JPEG / draw.io → Markdown</title>
     <link rel="stylesheet" href="./style.css" />
     <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%232563eb'/%3E%3Ctext x='16' y='22' font-size='16' text-anchor='middle' fill='white' font-family='sans-serif'%3EPDF%3C/text%3E%3C/svg%3E" />
   </head>
@@ -15,7 +15,7 @@
     <header class="site-header">
       <div class="wrap">
         <div class="brand"><h1>pdf2llm</h1><a href="https://github.com/rbtnn/pdf2llm" rel="noreferrer">GitHub ↗</a></div>
-        <p class="lead">PDF・draw.io を Markdown と JSON に変換します。本文・表・画像内の文字に加え、AWS 構成図の読み取りにも対応。</p>
+        <p class="lead">PDF・PNG・JPEG・draw.io を Markdown と JSON に変換します。本文・表・画像内の文字に加え、AWS 構成図の読み取りにも対応。</p>
         <p class="privacy">ブラウザ内で処理します。ファイルのアップロードや生成 AI への送信はありません。</p>
       </div>
     </header>
@@ -53,15 +53,15 @@
         <div class="checks">
           <label class="check"><input id="opt-tables" type="checkbox" checked /> 表を Markdown テーブルとして整形する</label>
           <label class="check"><input id="opt-images" type="checkbox" checked /> 画像・図版も OCR する</label>
-          <label class="check"><input id="opt-diagrams" type="checkbox" checked /> PDF の図面・埋め込み draw.io を解析する</label>
+          <label class="check"><input id="opt-diagrams" type="checkbox" checked /> PDF・画像の図面や埋め込み draw.io を解析する</label>
           <label class="check"><input id="opt-margins" type="checkbox" /> 繰り返すヘッダー・フッターを省く</label>
         </div>
       </section>
 
-      <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="PDF / draw.io を選択またはドロップ">
-        <input id="file" type="file" accept="application/pdf,.pdf,.drawio,.xml,.svg,.png" multiple hidden />
-        <p class="dz-main">ここに PDF または draw.io ファイルをドロップ</p>
-        <p class="hint">クリックで複数選択可 · .pdf / .drawio / .drawio.xml / .drawio.png / .drawio.svg</p>
+      <section id="dropzone" class="dropzone" tabindex="0" role="button" aria-label="PDF / PNG / JPEG / draw.io を選択またはドロップ">
+        <input id="file" type="file" accept="application/pdf,image/png,image/jpeg,.pdf,.drawio,.xml,.svg,.png,.jpg,.jpeg" multiple hidden />
+        <p class="dz-main">ここに PDF・画像・draw.io ファイルをドロップ</p>
+        <p class="hint">クリックで複数選択可 · .pdf / .png / .jpg / .jpeg / .drawio / .drawio.xml / .drawio.png / .drawio.svg</p>
       </section>
 
       <section id="results" class="results" aria-live="polite"></section>
@@ -70,6 +70,7 @@
         <summary>出力仕様と注意点</summary>
         <div class="about-body">
           <ul>
+            <li>単体の PNG・JPEG は1ページとして読み取ります。文字抽出には OCR を「自動」にしてください。PNG に draw.io 編集データがある場合は図面解析を優先します。</li>
             <li>各ページを <code>## ページ N</code> で区切り、テキストレイヤーがあるページは文字と座標から行・段落を再構成して出力します。</li>
             <li>テキストレイヤーが無いページ（スキャン PDF など）は、ページを画像にして OCR した結果を出力し、見出しに「(画像から OCR)」と表示します。</li>
             <li>表は「行 × 列」の格子に並べ直して Markdown テーブル（GFM）にします。列の対応が自動で確定できない崩れたレイアウトの場合は、無理に表にせず空白で桁を合わせたテキストにフォールバックします（誤った対応付けを避けるため）。</li>

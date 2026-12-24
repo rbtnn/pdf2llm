@@ -94,7 +94,7 @@ async function inflate(encoded) {
 }
 
 // Read only editable diagram metadata, never execute/render imported SVG content.
-export async function drawioSource(input, Parser = globalThis.DOMParser) {
+export async function drawioSource(input, Parser = globalThis.DOMParser, optional = false) {
   const data = input instanceof Uint8Array ? input : new Uint8Array(input);
   const decode = (a) => new TextDecoder().decode(a);
   let text = '';
@@ -117,6 +117,7 @@ export async function drawioSource(input, Parser = globalThis.DOMParser) {
       }
       p += 12 + n;
     }
+    if (!text && optional) return null;
     if (!text) throw Error('PNG に draw.io 編集データがありません');
   } else {
     text = decode(data).trim();

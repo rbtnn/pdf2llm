@@ -56,6 +56,7 @@ function drawioLayout(diagram) {
 
 async function background(file, page, graph) {
   const bytes = await file.arrayBuffer();
+  if (page.input === 'image') return createBrowserEnv().decodeImage(bytes);
   const doc = await openDocument(new Uint8Array(bytes), document.getElementById('opt-password').value);
   try {
     const p = await doc.getPage(page.page),

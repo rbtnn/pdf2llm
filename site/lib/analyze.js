@@ -27,6 +27,25 @@ export function pageRaster(canvas, words, dpi, opts) {
   return { rules, graph };
 }
 
+// Share OCR preprocessing between embedded figures and standalone images.
+export function recognizePicture(im, matches, env, opts, psm = 6) {
+  const w = im.width, h = im.height;
+  const diagram = matches.length >= 2;
+  const upscale = Math.max(1, Math.min(3, Math.round((diagram ? 2000 : 1400) / Math.max(w, h))));
+  let target = im;
+  if (diagram) {
+    // Mask recognised pictograms only on the copy used for OCR.
+    target = im.ownerDocument ? im.ownerDocument.createElement('canvas') : new im.constructor(w, h);
+    target.width = w;
+    target.height = h;
+    const ctx = target.getContext('2d');
+    ctx.drawImage(im, 0, 0);
+    ctx.fillStyle = '#fff';
+    for (const { bbox: [l, t, r, b] } of matches) ctx.fillRect(l, t, r - l, b - t);
+  }
+  return recognize(target, env, opts, { dpi: 72, psm: diagram ? 11 : psm, upscale });
+}
+
 /** OCR budget counts distinct images. A repeated icon may have many separate placements. */
 export async function illustrations(page, pageNo, words, width, height, env, opts, cache, stats, warn) {
   const blocks = [],
@@ -91,25 +110,9 @@ export async function illustrations(page, pageNo, words, width, height, env, opt
     env.progress?.({ stage: 'image-ocr', page: pageNo, index: stats.ocrImages });
     const matches =
       opts.diagrams && im.getContext ? analyzeBitmap(im, [], { iconsOnly: true })?.icons || [] : [];
-    const diagram = matches.length >= 2;
-    const upscale = Math.max(1, Math.min(3, Math.round((diagram ? 2000 : 1400) / Math.max(w, h))));
     let labels = [];
     try {
-      let target = im;
-      if (diagram) {
-        // Remove confirmed pictograms only from the OCR copy, not from line analysis.
-        target = im.ownerDocument ? im.ownerDocument.createElement('canvas') : new im.constructor(w, h);
-        target.width = w;
-        target.height = h;
-        const ctx = target.getContext('2d');
-        ctx.drawImage(im, 0, 0);
-        ctx.fillStyle = '#fff';
-        for (const {
-          bbox: [l, t, r, b],
-        } of matches)
-          ctx.fillRect(l, t, r - l, b - t);
-      }
-      const result = await recognize(target, env, opts, { dpi: 72, psm: diagram ? 11 : 6, upscale });
+      const result = await recognizePicture(im, matches, env, opts);
       labels = result.words;
       block.ocr = result.quality;
       if (hash) cache.set(hash, pageNo);

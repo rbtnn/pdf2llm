@@ -4,6 +4,7 @@
  */
 
 import path from 'node:path';
+import { decodePicture } from '../site/lib/input.js';
 import { DOMParser } from '@xmldom/xmldom';
 import { createRequire } from 'node:module';
 import { extractGeometry, extractWords as extractWordsShared, renderPageToCanvas, extractPageImages } from '../site/lib/pdftext.js';
@@ -84,6 +85,10 @@ export function createNodeEnv({ onProgress, onWarn, ocrProgress, lang = 'jpn+eng
   return {
     DOMParser,
     progress: onProgress,
+    decodeImage(bytes) {
+      if (!canvasMod) throw Error('画像入力には @napi-rs/canvas が必要です');
+      return decodePicture(bytes, createCanvas, data => canvasMod.loadImage(Buffer.from(data)));
+    },
     warn: onWarn,
     geometry: page => extractGeometry(page, pdfjs),
     async extractWords(page) {

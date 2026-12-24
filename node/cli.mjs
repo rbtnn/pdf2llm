@@ -11,13 +11,14 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { convertPdf, convertDrawio, buildDocument, parseOptions } from '../site/lib/convert.js';
+import { inputKind, outputStem } from '../site/lib/input.js';
+import { convertPdf, convertDrawio, convertImage, buildDocument, parseOptions } from '../site/lib/convert.js';
 import { createNodeEnv, loadDocument, terminateOcr, hasCanvas } from './env-node.js';
 
 const HELP = `pdf2llm — PDF を LLM が読める Markdown（本文 + 表 + 画像 OCR）に変換する
 
 使い方:
-  pdf2llm [options] <file.pdf | file.drawio | directory> ...
+  pdf2llm [options] <file.pdf | image.png | image.jpg | image.jpeg | file.drawio | directory> ...
 
 オプション:
   -o, --out <dir>           出力ディレクトリ（'-' で標準出力）
@@ -53,7 +54,7 @@ function collectFiles(inputs) {
     }
     if (st.isDirectory()) {
       for (const name of fs.readdirSync(input).sort()) {
-        if (/\.(pdf|drawio(?:\.(xml|svg|png))?)$/i.test(name)) out.push(path.join(input, name));
+        if (inputKind(name) && fs.statSync(path.join(input,name)).isFile()) out.push(path.join(input, name));
       }
     } else {
       out.push(input);
@@ -110,7 +111,7 @@ async function main() {
 
   const files = collectFiles(positionals);
   if (!files.length) {
-    console.error('エラー: 対象 PDF がありません');
+    console.error('エラー: 対象ファイルがありません');
     process.exit(1);
   }
 
@@ -157,10 +158,10 @@ async function main() {
 
   for (const file of files) {
     const bytes = new Uint8Array(fs.readFileSync(file));
-    const drawio = /\.drawio(?:\.(xml|svg|png))?$/i.test(file);
+    const kind = inputKind(file) || 'pdf';
     let doc;
     try {
-      if (!drawio) doc = await loadDocument(bytes, password);
+      if (kind === 'pdf') doc = await loadDocument(bytes, password);
     } catch (e) {
       if (e && e.name === 'PasswordException') {
         console.error(
@@ -190,7 +191,9 @@ async function main() {
     const started = Date.now();
     let result;
     try {
-      result = drawio ? await convertDrawio(bytes, options, env) : await convertPdf(doc, options, env);
+      if (kind === 'image') result = await convertImage(bytes, options, env);
+      else if (kind === 'drawio') result = await convertDrawio(bytes, options, env);
+      else result = await convertPdf(doc, options, env);
     } catch (e) {
       console.error(`[error] ${file}: ${e?.stack || e?.message || e}`);
       exitCode = 1;
@@ -201,7 +204,7 @@ async function main() {
     if (values.verbose) process.stderr.write('\n');
 
     const pageCount = result.pageCount ?? doc.numPages;
-    const stem = path.basename(file).replace(/\.(pdf|drawio(?:\.(xml|svg|png))?)$/i, '');
+    const stem = outputStem(path.basename(file));
     const markdown = buildDocument(path.basename(file), path.resolve(file), result, {
       pageCount,
     });

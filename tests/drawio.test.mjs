@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
 import { readFileSync } from 'node:fs';
-import { convertDrawio, convertPdf } from '../site/lib/convert.js';
+import { convertDrawio, convertImage, convertPdf } from '../site/lib/convert.js';
 import { createNodeEnv, loadDocument, pdfjs } from '../node/env-node.js';
 import { imagePlacements } from '../site/lib/pdftext.js';
 
@@ -94,14 +94,24 @@ for (const type of ['tEXt', 'zTXt'])
     chunk.write(type, 4);
     data.copy(chunk, 8);
     chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
-    const result = await convertDrawio(
-      Buffer.concat([image.subarray(0, -12), chunk, image.subarray(-12)]),
-      {},
-      env,
-    );
+    const packed = Buffer.concat([image.subarray(0, -12), chunk, image.subarray(-12)]);
+    const result = await convertDrawio(packed, {}, env);
+    const automatic = await convertImage(packed, {}, env);
+    assert.equal(automatic.pages[0].source, 'drawio');
+    assert.equal(automatic.markdown, result.markdown);
     assert.match(result.markdown, /TCP:5432/);
     await assert.rejects(() => convertDrawio(image, {}, env), /編集データ/);
   });
+
+test('transparent PNG uses a white background, supports no OCR, rejects non-images', async () => {
+  const png = createCanvas(64, 48).toBuffer('image/png');
+  const canvas = await env.decodeImage(png);
+  assert.deepEqual([...canvas.getContext('2d').getImageData(0, 0, 1, 1).data], [255, 255, 255, 255]);
+  const result = await convertImage(png, { ocrMode: 'never' }, { decodeImage: env.decodeImage });
+  assert.equal(result.pages[0].input, 'image');
+  assert.equal(result.stats.ocrPages, 0);
+  await assert.rejects(() => convertImage(bytes('not an image'), {}, env), /PNG .*JPEG/);
+});
 
 test('multiple sheets, compressed XML and page filtering', async () => {
   const file = source.replace('</mxfile>', `<diagram name="Second">${compressed}</diagram></mxfile>`);

@@ -3,7 +3,8 @@ import { parsePageRange } from './core.js';
 import { parseDrawio, embeddedDiagrams, diagramMarkdown, drawioSource } from './drawio.js';
 import { structurePage, removeRepeatedMargins } from './layout.js';
 import { recognize } from './recognize.js';
-import { checkCancelled, illustrations, pageRaster, vectorDiagram } from './analyze.js';
+import { checkCancelled, illustrations, pageRaster, vectorDiagram, recognizePicture } from './analyze.js';
+import { analyzeBitmap } from './bitmap-diagram.js';
 
 function statsForDocument() {
   return {
@@ -19,6 +20,10 @@ function statsForDocument() {
 
 export async function convertDrawio(bytes, options, env) {
   const diagrams = await parseDrawio(await drawioSource(bytes, env.DOMParser), env.DOMParser);
+  return drawioResult(diagrams, options);
+}
+
+function drawioResult(diagrams, options) {
   const selected = parsePageRange(options.pageRange, diagrams.length);
   if (!selected.length) throw new Error('指定範囲に図がありません');
   const pages = selected.map((page) => {
@@ -196,6 +201,49 @@ async function convertPage(page, pageNo, opts, env, cache, stats) {
     warnings,
   };
   return info;
+}
+
+/** A standalone image is one page in its original pixel coordinates, not a PDF attachment. */
+export async function convertImage(input, options, env) {
+  const opts = parseOptions(options);
+  const bytes = input instanceof Uint8Array ? input : new Uint8Array(input);
+  const warnings = [];
+  function warn(message) { warnings.push(message); env.warn?.(message); }
+  checkCancelled(opts);
+  if (opts.diagrams && bytes[0] === 137) {
+    let diagrams;
+    try {
+      const xml = await drawioSource(bytes, env.DOMParser, true);
+      if (xml) diagrams = await parseDrawio(xml, env.DOMParser);
+    } catch (e) { warn(`PNG の編集データを使用できないため画像を読み取ります: ${e.message}`); }
+    if (diagrams) return drawioResult(diagrams, opts);
+  }
+  if (!parsePageRange(opts.pageRange, 1).length) throw Error('画像は1ページです。ページ範囲を確認してください');
+  const canvas = await env.decodeImage(bytes);
+  const {width,height} = canvas;
+  const doOcr = opts.ocrMode !== 'never';
+  if (width*height > 12000000 && (opts.diagrams || opts.tables)) warn('1200万画素を超えるため画像の図形・罫線解析を省略しました');
+  const icons = opts.diagrams ? analyzeBitmap(canvas, [], {iconsOnly:true})?.icons || [] : [];
+  let words = [], ocr;
+  if (doOcr) {
+    checkCancelled(opts);
+    env.progress?.({stage:'ocr-running',page:1});
+    const result = await recognizePicture(canvas, icons, env, opts, opts.psm);
+    words = result.words;
+    ocr = result.quality;
+  } else warn('OCR が無効なため、画像の文字は読み取りません');
+  checkCancelled(opts);
+  const raster = opts.diagrams || opts.tables ? analyzeBitmap(canvas, words, {icons,wantRules:opts.tables}) : null;
+  const graphs = opts.diagrams && raster?.graph ? [raster.graph] : [];
+  if (graphs.length) graphs[0].viewport = [width,height];
+  // Aligned diagram labels are not a table. Keep them in the OCR transcript.
+  const layout = structurePage(words,width,height,{tables:opts.tables && !graphs.length, rules:raster?.rules, cjkGap:0.65});
+  const page = {page:1, input:'image', source:doOcr?'ocr':'image', width,height,unit:'px',ocr,
+    blocks:layout.blocks,tables:layout.tables,images:[],figureAlt:[],graphs,warnings};
+  page.markdown = pageMarkdown(page);
+  const stats = {...statsForDocument(),ocrPages:Number(doOcr),tables:layout.tables.length,
+    inferredDiagrams:graphs.length,warnings:warnings.length};
+  return {pages:[page],pageCount:1,markdown:page.markdown+'\n',stats,diagrams:[]};
 }
 
 export async function convertPdf(pdfDoc, options, env) {
