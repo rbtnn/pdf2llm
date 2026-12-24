@@ -216,10 +216,6 @@ def join_words(words, char_w: float = 8.0, cjk_gap: float = 0.45, collapse_singl
     return out
 
 
-def norm_key(s: str) -> str:
-    return re.sub(r"\s+", "", s)
-
-
 def md_cell(s: str) -> str:
     s = s.replace("\\", "\\\\").replace("|", "\\|").replace("\n", " ").strip()
     return s or " "
@@ -328,7 +324,7 @@ def ocr_words(image: str, lang: str, psm: int, min_conf: float, dpi: int):
                 top * scale,
                 (left + width) * scale,
                 (top + height) * scale,
-                text,
+                normalize_ocr_text(text),
             )
         )
     return words
@@ -519,7 +515,7 @@ def try_table(block, page_w: float, char_w: float):
         round(max(w.y1 for r in block for w in r.words), 1),
     ]
     info = {
-        "rows": [[norm_key(join_words(c, char_w)) for c in g] for g in grid],
+        "rows": [[join_words(c, char_w) for c in g] for g in grid],
         "bbox": bbox,
         "markdown": "\n".join(lines),
     }
@@ -614,26 +610,28 @@ def convert_pdf(
     offset = first - 1
 
     img_meta = {}
-    for it in list_images(pdf, password):
-        img_meta.setdefault(it["page"], []).append(it)
+    if images and ocr_mode != 'never':
+        for it in list_images(pdf, password):
+            img_meta.setdefault(it["page"], []).append(it)
 
     md_pages, json_pages = [], []
     seen_img_hash = {}
-    ocr_cache = {}
     ocr_image_count = 0
     stats = {"ocr_pages": 0, "text_pages": 0, "tables": 0, "images": 0, "ocr_images": 0}
 
     with tempfile.TemporaryDirectory(prefix="pdf2llm-") as tmp:
-        for i, page in enumerate(sorted(text_pages, key=lambda p: 0)):  # 取得順のまま
+        for i, page in enumerate(text_pages):
             page_no = offset + i + 1
             pw, ph = page["width"], page["height"]
             words = page["words"]
-            text_len = sum(len(w.text) for w in words)
-            use_ocr = ocr_mode == "always" or (ocr_mode == "auto" and text_len < 20)
+            use_ocr = ocr_mode == "always" or (ocr_mode == "auto" and not words)
             if use_ocr and ocr_mode != "never" and have("tesseract") and have("pdftoppm"):
                 try:
                     png = render_page(pdf, page_no, dpi, tmp, password)
-                    words = ocr_words(png, lang, psm, min_conf, dpi)
+                    recognized = ocr_words(png, lang, psm, min_conf, dpi)
+                    if words and not recognized:
+                        raise PdfError('OCR は空のため元のテキストを保持しました')
+                    words = recognized
                     source = "ocr"
                     stats["ocr_pages"] += 1
                 except PdfError as e:  # OCR 失敗時はテキストにフォールバック
@@ -660,8 +658,9 @@ def convert_pdf(
                     wpt, hpt = meta["pt"]
                     if wpt < 30 or hpt < 15:
                         continue
-                    if not ocr_all_images and wpt * hpt > 0.5 * page_area:
-                        # ページ全体を覆う画像 = 背景/スキャン。本文テキストと重複するので触らない
+                    if (not ocr_all_images and wpt * hpt > 0.5 * page_area
+                            and sum(1 for w in words if ph * .15 < w.y0 < ph * .85) >= 20):
+                        # ヘッダーだけに文字があるスキャンは除外しない
                         continue
                     if files is None:
                         try:
@@ -698,7 +697,6 @@ def convert_pdf(
                         seen_img_hash[digest] = None
                         continue
                     seen_img_hash[digest] = page_no
-                    ocr_cache[digest] = text2
                     img_blocks.append({"id": f.name, "size_px": list(meta["px"]), "ocr": text2})
 
             chunks = []
