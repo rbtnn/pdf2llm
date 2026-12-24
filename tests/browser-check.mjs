@@ -8,13 +8,14 @@
  * site/ を静的サーバで配信し、headless Chromium で実際に PDF を投入して検証する。
  * テストデータは自前生成のサンプルだけを使う。
  * npm run prepare-site を済ませる。外部ネットワーク要求はテスト失敗。
- * playwright-core は環境にあるものを探す（無ければスキップ）。
+ * 開発依存の playwright-core と環境にある Chromium を使用。
  */
 
 import fs from 'node:fs';
 import http from 'node:http';
 import path from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+import { chromium } from 'playwright-core';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
@@ -52,20 +53,6 @@ function serve(dir) {
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
 }
 
-async function loadPlaywright() {
-  const candidates = ['playwright-core', path.join(root, '../bk/pi-terminal-web/node_modules/playwright-core/index.js')];
-  for (const c of candidates) {
-    try {
-      const spec = c.startsWith('/') ? pathToFileURL(c).href : c;
-      const mod = await import(spec);
-      return mod.default ?? mod;
-    } catch {
-      /* next */
-    }
-  }
-  return null;
-}
-
 function findChromium() {
   if (process.env.CHROMIUM_PATH) return process.env.CHROMIUM_PATH;
   const bases = [
@@ -99,16 +86,15 @@ function check(name, ok, detail = '') {
 }
 
 async function main() {
-  const playwright = await loadPlaywright();
   const executablePath = findChromium();
-  if (!playwright || !executablePath) {
-    console.log('SKIP: playwright-core / chromium が見つかりません');
-    return 0;
+  if (!executablePath) {
+    console.error('Chromium のパスを CHROMIUM_PATH で指定してください');
+    return 1;
   }
 
   const server = await serve(siteDir);
   const baseURL = `http://127.0.0.1:${server.address().port}/`;
-  const browser = await playwright.chromium.launch({ executablePath, args: ['--no-sandbox'] });
+  const browser = await chromium.launch({ executablePath });
   const page = await browser.newPage();
   const errors = [];
   await page.context().route('**/*', route => {
