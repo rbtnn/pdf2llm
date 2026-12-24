@@ -1,5 +1,5 @@
 // 公開用静的ファイルをインストール済みのパッケージだけで準備する。
-import { cpSync, mkdirSync } from 'node:fs';
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
@@ -23,3 +23,8 @@ for (const lang of ['jpn', 'eng']) {
   const name = `${lang}.traineddata.gz`;
   copy(`@tesseract.js-data/${lang}/4.0.0_best_int/${name}`, `lang/${name}`);
 }
+
+// GitHub Pages serves main / (root); the standalone site/ remains relocatable.
+const source = readFileSync(path.join(root, 'site/index.html'), 'utf8');
+writeFileSync(path.join(root, 'index.html'), source.replace('<head>',
+  '<head>\n    <!-- Generated from site/index.html by npm run prepare-site. -->\n    <base href="./site/" />'));

@@ -1,0 +1,2 @@
+site/vendor/** -text -diff linguist-vendored
+site/lib/icon-index.js -diff linguist-generated
