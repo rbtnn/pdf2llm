@@ -1,0 +1,188 @@
+{
+  "metrics": {
+    "pdf2llm-fast": {
+      "score": {
+        "overall_mean": 0.7256888356476432,
+        "nid_mean": 0.8830916465275201,
+        "nid_s_mean": 0.8572115867694271,
+        "teds_mean": 0.3511287607269736,
+        "teds_s_mean": 0.38054851637051557,
+        "mhs_mean": 0.3998454038395626,
+        "mhs_s_mean": 0.4779128581698675
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-fast-raw": {
+      "score": {
+        "overall_mean": 0.688143645000913,
+        "nid_mean": 0.8415007230614681,
+        "nid_s_mean": 0.807337394039732,
+        "teds_mean": 0.3511287607269736,
+        "teds_s_mean": 0.38054851637051557,
+        "mhs_mean": 0.3625878477026113,
+        "mhs_s_mean": 0.6504003936934118
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-standard": {
+      "score": {
+        "overall_mean": 0.7256888356476432,
+        "nid_mean": 0.8830916465275201,
+        "nid_s_mean": 0.8572115867694271,
+        "teds_mean": 0.3511287607269736,
+        "teds_s_mean": 0.38054851637051557,
+        "mhs_mean": 0.3998454038395626,
+        "mhs_s_mean": 0.4779128581698675
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-standard-raw": {
+      "score": {
+        "overall_mean": 0.6620256351165171,
+        "nid_mean": 0.8207481423354214,
+        "nid_s_mean": 0.7857577183806316,
+        "teds_mean": 0.3511287607269736,
+        "teds_s_mean": 0.38054851637051557,
+        "mhs_mean": 0.3266778612774831,
+        "mhs_s_mean": 0.5943530745413649
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-full": {
+      "score": {
+        "overall_mean": 0.7256888356476432,
+        "nid_mean": 0.8830916465275201,
+        "nid_s_mean": 0.8572115867694271,
+        "teds_mean": 0.3511287607269736,
+        "teds_s_mean": 0.38054851637051557,
+        "mhs_mean": 0.3998454038395626,
+        "mhs_s_mean": 0.4779128581698675
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-full-raw": {
+      "score": {
+        "overall_mean": 0.659661323518308,
+        "nid_mean": 0.8162707909139205,
+        "nid_s_mean": 0.7845318371573546,
+        "teds_mean": 0.35091562990231356,
+        "teds_s_mean": 0.37372423480493644,
+        "mhs_mean": 0.3243712688790285,
+        "mhs_s_mean": 0.5898493144105974
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-python": {
+      "score": {
+        "overall_mean": 0.5643928612010695,
+        "nid_mean": 0.8350062353314798,
+        "nid_s_mean": 0.8079049955339379,
+        "teds_mean": 0.0947742089556846,
+        "teds_s_mean": 0.14016185329240058,
+        "mhs_mean": 0.0,
+        "mhs_s_mean": 0.0
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-python-raw": {
+      "score": {
+        "overall_mean": 0.6121750969127162,
+        "nid_mean": 0.7953880383879836,
+        "nid_s_mean": 0.7617499161984046,
+        "teds_mean": 0.0947742089556846,
+        "teds_s_mean": 0.14016185329240058,
+        "mhs_mean": 0.2951795191637013,
+        "mhs_s_mean": 0.7404677746967467
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-rust": {
+      "score": {
+        "overall_mean": 0.7288749542367333,
+        "nid_mean": 0.8768296330652765,
+        "nid_s_mean": 0.8575222782356267,
+        "teds_mean": 0.35534790128636057,
+        "teds_s_mean": 0.42944770625788947,
+        "mhs_mean": 0.4467668221481212,
+        "mhs_s_mean": 0.5345319297223254
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    },
+    "pdf2llm-rust-raw": {
+      "score": {
+        "overall_mean": 0.7163590778336578,
+        "nid_mean": 0.8690714527868457,
+        "nid_s_mean": 0.8481920761156714,
+        "teds_mean": 0.35534790128636057,
+        "teds_s_mean": 0.42944770625788947,
+        "mhs_mean": 0.4172883036763014,
+        "mhs_s_mean": 0.6314059227580288
+      },
+      "nid_count": 200,
+      "teds_count": 42,
+      "mhs_count": 107,
+      "missing_predictions": 0
+    }
+  },
+  "cli": {
+    "node": {
+      "seconds": [
+        6.843506345059723,
+        6.623641062993556,
+        6.6143929017707705
+      ],
+      "median_seconds": 6.623641062993556
+    },
+    "python": {
+      "seconds": [
+        4.345537779852748,
+        4.352707379031926,
+        4.4313129698857665
+      ],
+      "median_seconds": 4.352707379031926
+    },
+    "rust": {
+      "seconds": [
+        2.3280495330691338,
+        2.3600474148988724,
+        2.3511647628620267
+      ],
+      "median_seconds": 2.3511647628620267
+    },
+    "rust-4": {
+      "seconds": [
+        0.5822277800180018,
+        0.5800032028928399,
+        0.5909560895524919
+      ],
+      "median_seconds": 0.5822277800180018
+    }
+  }
+}

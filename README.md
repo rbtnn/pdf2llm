@@ -116,6 +116,12 @@ python3 pdf2llm.py --json -o output/ document.pdf photo.jpeg
 python3 pdf2llm.py --ocr never --pages 1-3 document.pdf
 ```
 
+## Rust CLI（実験版）
+
+文字情報のある PDF の一括変換用に、[Rust + Poppler の CLI](rust/README.md) を追加しました。`--jobs 4` でファイル間を並列化できます。OCR・画像・AWS 構成図には引き続きブラウザ版または Node 版を使ってください。
+
+[opendataloader-bench 200文書の測定結果・再現手順](bench/README.md)
+
 ## 開発・公開
 
 ```sh
