@@ -84,6 +84,14 @@ for (const [name, style, expected] of [['reverse','startArrow=block;endArrow=non
   });
 }
 
+test('preserve four independent EC2 placements across two groups and a Japanese edge label', async () => {
+  const file = readFileSync(new URL('./two-zones.drawio', import.meta.url));
+  const result = await convertDrawio(file, {}, env);
+  const graph = result.pages[0].diagram;
+  assert.deepEqual(graph.nodes.filter(n => n.service === 'Amazon EC2').map(n => n.parent), ['priv1','priv1','priv2','priv2']);
+  assert.ok(graph.edges.some(e => e.label.includes('レプリケーション') && e.dashed));
+});
+
 test('unconnected edge is not invented in Mermaid', async () => {
   const result = await convertDrawio(bytes(source.replace('target="db"','')), {}, env);
   assert.match(result.markdown, /接続先不明/);

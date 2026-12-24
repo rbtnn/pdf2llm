@@ -14,6 +14,14 @@ const aws = new Map(Object.entries({
   ecs: 'Amazon ECS', eks: 'Amazon EKS', fargate: 'AWS Fargate', sqs: 'Amazon SQS', sns: 'Amazon SNS',
   simple_queue_service: 'Amazon SQS', simple_notification_service: 'Amazon SNS',
   cloudwatch: 'Amazon CloudWatch', step_functions: 'AWS Step Functions', eventbridge: 'Amazon EventBridge',
+  endpoint: 'VPC Endpoint', simple_storage_service: 'Amazon S3', elastic_compute_cloud: 'Amazon EC2',
+  relational_database_service: 'Amazon RDS', identity_and_access_management: 'AWS IAM',
+  certificate_manager: 'AWS Certificate Manager', dynamodb_table: 'DynamoDB Table',
+  simple_storage_service_s3: 'Amazon S3', elastic_container_service: 'Amazon ECS',
+  elastic_kubernetes_service: 'Amazon EKS', elastic_file_system: 'Amazon EFS',
+  elastic_block_store: 'Amazon EBS', transit_gateway: 'AWS Transit Gateway',
+  cognito: 'Amazon Cognito', cloudtrail: 'AWS CloudTrail', waf: 'AWS WAF',
+  key_management_service: 'AWS KMS', secrets_manager: 'AWS Secrets Manager',
 }));
 
 function xml(text, Parser) {
@@ -52,7 +60,7 @@ function cellData(cell) {
   const value = wrapper?.getAttribute('label') ?? cell.getAttribute('value') ?? '';
   // 図形名や本文に EC2 等が出ても、AWS 固有の名前空間がない限りサービスとして扱わない。
   const icon = [style.resIcon, style.grIcon, style.shape].find(k => /^mxgraph\.aws\d*\./.test(k)) || '';
-  const shape = style.shape || ['ellipse', 'rhombus', 'swimlane', 'group', 'text'].find(k => k in style) || ''; 
+  const shape = style.shape || ['ellipse', 'rhombus', 'swimlane', 'group', 'text'].find(k => k in style) || '';
   const geometry = cell.getElementsByTagName('mxGeometry')[0];
   return {
     id: wrapper?.getAttribute('id') || cell.getAttribute('id'), parent: cell.getAttribute('parent'),
@@ -158,13 +166,16 @@ const md = value => String(value || '').replace(/[\r\n]/g, ' ').replace(/&/g, '&
 const mermaid = value => value.replace(/[^\p{L}\p{N} ._:/-]/gu, c => `#${c.codePointAt(0)};`);
 export function diagramMarkdown(d) {
   const ids = new Map(d.nodes.map((n, i) => [n.id, `N${i + 1}`]));
-  const lines = [`### draw.io: ${md(d.name)}`, ''];
+  const lines = [d.kind ? `### ${md(d.name)}（配置・接続は推定）` : `### draw.io: ${md(d.name)}`, ''];
+  if (d.kind) lines.push('図形の位置・線・アイコンの類似度から復元した候補です。線の欠落や誤認識があります。', '');
+  for (const notice of d.warnings || []) lines.push(`> ${md(notice)}`, '');
   if (d.origin) lines.push(`出典: ${md(d.origin)}（編集データ。PDF 表示内容との一致は未検証）`, '');
   lines.push('| ID | ラベル | 図形 / アイコン | 図面上の親 / レイヤー |', '| --- | --- | --- | --- |');
   const flow = ['```mermaid', 'flowchart TD'];
   for (const n of d.nodes) {
     const id = ids.get(n.id);
-    lines.push(`| ${id} | ${md(n.label)} | ${md(n.service || n.icon || n.shape)} | ${ids.get(n.parent) || md(n.layer)} |`);
+    const score = n.similarity ? `（類似度 ${n.similarity}）` : '';
+    lines.push(`| ${id} | ${md(n.label)} | ${md(n.service || n.icon || n.shape)}${score} | ${ids.get(n.parent) || md(n.layer)} |`);
     const text = [id, n.service || n.icon, n.label].filter(Boolean).join(' ');
     flow.push(`  ${id}["${mermaid(text)}"]`);
   }
@@ -172,7 +183,8 @@ export function diagramMarkdown(d) {
   for (const e of d.edges) {
     const a = ids.get(e.source), b = ids.get(e.target);
     const arrow = { both: '↔', reverse: '←', forward: '→', none: '―' }[e.direction];
-    lines.push(`- ${a || '接続先不明'} ${arrow} ${b || '接続先不明'}（${e.dashed ? '破線' : '実線'}）${md(e.label)}`);
+    const type = d.kind === 'raster' ? '画像から推定' : e.dashed ? '破線' : '実線';
+    lines.push(`- ${a || '接続先不明'} ${arrow} ${b || '接続先不明'}（${type}）${md(e.label)}`);
     if (!e.resolved) continue;
     const [from, to] = e.direction === 'reverse' ? [b, a] : [a, b];
     const link = e.dashed ? { both: '<-.->', none: '-.-' }[e.direction] || '-.->' : { both: '<-->', none: '---' }[e.direction] || '-->';
