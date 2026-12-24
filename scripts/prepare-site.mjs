@@ -8,10 +8,22 @@ function copy(source, dest = source) {
   mkdirSync(path.dirname(out), { recursive: true });
   cpSync(path.join(root, 'node_modules', source), out, { recursive: true });
 }
-for (const asset of ['build/pdf.min.mjs', 'build/pdf.worker.min.mjs', 'cmaps', 'standard_fonts', 'wasm', 'LICENSE']) {
+for (const asset of [
+  'build/pdf.min.mjs',
+  'build/pdf.worker.min.mjs',
+  'cmaps',
+  'standard_fonts',
+  'wasm',
+  'LICENSE',
+]) {
   copy(`pdfjs-dist/${asset}`);
 }
-for (const asset of ['tesseract.esm.min.js', 'worker.min.js', 'worker.min.js.LICENSE.txt', 'tesseract.min.js.LICENSE.txt']) {
+for (const asset of [
+  'tesseract.esm.min.js',
+  'worker.min.js',
+  'worker.min.js.LICENSE.txt',
+  'tesseract.min.js.LICENSE.txt',
+]) {
   copy(`tesseract.js/dist/${asset}`);
 }
 for (const variant of ['', '-simd', '-relaxedsimd']) {
@@ -26,5 +38,10 @@ for (const lang of ['jpn', 'eng']) {
 
 // GitHub Pages serves main / (root); the standalone site/ remains relocatable.
 const source = readFileSync(path.join(root, 'site/index.html'), 'utf8');
-writeFileSync(path.join(root, 'index.html'), source.replace('<head>',
-  '<head>\n    <!-- Generated from site/index.html by npm run prepare-site. -->\n    <base href="./site/" />'));
+writeFileSync(
+  path.join(root, 'index.html'),
+  source.replace(
+    '<head>',
+    '<head>\n    <!-- Generated from site/index.html by npm run prepare-site. -->\n    <base href="./site/" />',
+  ),
+);

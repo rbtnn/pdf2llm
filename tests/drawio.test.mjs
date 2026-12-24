@@ -8,7 +8,7 @@ import { createNodeEnv, loadDocument, pdfjs } from '../node/env-node.js';
 import { imagePlacements } from '../site/lib/pdftext.js';
 
 const source = readFileSync(new URL('./architecture.drawio', import.meta.url), 'utf8');
-const bytes = text => new TextEncoder().encode(text);
+const bytes = (text) => new TextEncoder().encode(text);
 const env = createNodeEnv();
 const raw = source.match(/<mxGraphModel>.*<\/mxGraphModel>/s)[0];
 const compressed = deflateRawSync(encodeURIComponent(raw)).toString('base64');
@@ -27,10 +27,12 @@ function pdf(attachment) {
   let data = '%PDF-1.7\n';
   let xref = 'xref\n0 7\n0000000000 65535 f \n';
   objects.forEach((obj, i) => {
-    xref += `${String(data.length).padStart(10,'0')} 00000 n \n`;
-    data += `${i+1} 0 obj\n${obj}\nendobj\n`;
+    xref += `${String(data.length).padStart(10, '0')} 00000 n \n`;
+    data += `${i + 1} 0 obj\n${obj}\nendobj\n`;
   });
-  return bytes(`${data}${xref}trailer\n<< /Size 7 /Root 1 0 R /Info 4 0 R >>\nstartxref\n${data.length}\n%%EOF`);
+  return bytes(
+    `${data}${xref}trailer\n<< /Size 7 /Root 1 0 R /Info 4 0 R >>\nstartxref\n${data.length}\n%%EOF`,
+  );
 }
 
 test('uncompressed XML: keep group, wrapped label, edge label; exclude hidden layers', async () => {
@@ -57,35 +59,49 @@ test('generic draw.io: ordinary flowchart and unrelated labels do not activate A
 });
 
 test('ordinary PDF retains body, table cell spaces, and does not generate diagram guesses', async () => {
-  const doc = await loadDocument(new Uint8Array(readFileSync(new URL('./fixtures/sample.pdf', import.meta.url))));
+  const doc = await loadDocument(
+    new Uint8Array(readFileSync(new URL('./fixtures/sample.pdf', import.meta.url))),
+  );
   try {
-    const result = await convertPdf(doc, { ocrMode:'never' }, env);
+    const result = await convertPdf(doc, { ocrMode: 'never' }, env);
     assert.equal(result.pages.length, 2);
     assert.equal(result.pages[0].tables[0].rows[1][0], 'Blue widget');
     assert.match(result.markdown, /Quarterly Operations Note/);
     assert.doesNotMatch(result.markdown, /AWS|Amazon|draw\.io|mermaid/);
-  } finally { await doc.loadingTask.destroy(); }
+  } finally {
+    await doc.loadingTask.destroy();
+  }
 });
 
-test('read a draw.io SVG content attribute without rendering its contents', async()=>{
-  const encoded=source.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('"','&quot;');
-  const svg=bytes(`<svg xmlns="http://www.w3.org/2000/svg" content="${encoded}"/>`);
-  const result=await convertDrawio(svg,{},env);
-  assert.match(result.markdown,/subgraph N1/);
-  assert.match(result.markdown,/Amazon EC2/);
+test('read a draw.io SVG content attribute without rendering its contents', async () => {
+  const encoded = source.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('"', '&quot;');
+  const svg = bytes(`<svg xmlns="http://www.w3.org/2000/svg" content="${encoded}"/>`);
+  const result = await convertDrawio(svg, {}, env);
+  assert.match(result.markdown, /subgraph N1/);
+  assert.match(result.markdown, /Amazon EC2/);
 });
 
-for (const type of ['tEXt','zTXt']) test(`read editable PNG ${type}`, async()=>{
-  const image=createCanvas(5,5).toBuffer('image/png');
-  const text=bytes(encodeURIComponent(source));
-  const data=Buffer.concat([Buffer.from('mxGraphModel\0'), type==='zTXt'?Buffer.concat([Buffer.of(0),deflateSync(text)]):text]);
-  const chunk=Buffer.alloc(data.length+12);
-  chunk.writeUInt32BE(data.length);chunk.write(type,4);data.copy(chunk,8);
-  chunk.writeUInt32BE(crc32(chunk.subarray(4,-4)),chunk.length-4);
-  const result=await convertDrawio(Buffer.concat([image.subarray(0,-12),chunk,image.subarray(-12)]),{},env);
-  assert.match(result.markdown,/TCP:5432/);
-  await assert.rejects(()=>convertDrawio(image,{},env),/編集データ/);
-});
+for (const type of ['tEXt', 'zTXt'])
+  test(`read editable PNG ${type}`, async () => {
+    const image = createCanvas(5, 5).toBuffer('image/png');
+    const text = bytes(encodeURIComponent(source));
+    const data = Buffer.concat([
+      Buffer.from('mxGraphModel\0'),
+      type === 'zTXt' ? Buffer.concat([Buffer.of(0), deflateSync(text)]) : text,
+    ]);
+    const chunk = Buffer.alloc(data.length + 12);
+    chunk.writeUInt32BE(data.length);
+    chunk.write(type, 4);
+    data.copy(chunk, 8);
+    chunk.writeUInt32BE(crc32(chunk.subarray(4, -4)), chunk.length - 4);
+    const result = await convertDrawio(
+      Buffer.concat([image.subarray(0, -12), chunk, image.subarray(-12)]),
+      {},
+      env,
+    );
+    assert.match(result.markdown, /TCP:5432/);
+    await assert.rejects(() => convertDrawio(image, {}, env), /編集データ/);
+  });
 
 test('multiple sheets, compressed XML and page filtering', async () => {
   const file = source.replace('</mxfile>', `<diagram name="Second">${compressed}</diagram></mxfile>`);
@@ -96,7 +112,11 @@ test('multiple sheets, compressed XML and page filtering', async () => {
   assert.doesNotMatch(result.markdown, /Web 構成/);
 });
 
-for (const [name, style, expected] of [['reverse','startArrow=block;endArrow=none','←'], ['both','startArrow=block;endArrow=block','↔'], ['none','endArrow=none','―']]) {
+for (const [name, style, expected] of [
+  ['reverse', 'startArrow=block;endArrow=none', '←'],
+  ['both', 'startArrow=block;endArrow=block', '↔'],
+  ['none', 'endArrow=none', '―'],
+]) {
   test(`arrow: ${name}`, async () => {
     const file = source.replace('endArrow=classic', style);
     const result = await convertDrawio(bytes(file), {}, env);
@@ -109,12 +129,15 @@ test('preserve four independent EC2 placements across two groups and a Japanese 
   const file = readFileSync(new URL('./two-zones.drawio', import.meta.url));
   const result = await convertDrawio(file, {}, env);
   const graph = result.pages[0].diagram;
-  assert.deepEqual(graph.nodes.filter(n => n.service === 'Amazon EC2').map(n => n.parent), ['priv1','priv1','priv2','priv2']);
-  assert.ok(graph.edges.some(e => e.label.includes('レプリケーション') && e.dashed));
+  assert.deepEqual(
+    graph.nodes.filter((n) => n.service === 'Amazon EC2').map((n) => n.parent),
+    ['priv1', 'priv1', 'priv2', 'priv2'],
+  );
+  assert.ok(graph.edges.some((e) => e.label.includes('レプリケーション') && e.dashed));
 });
 
 test('unconnected edge is not invented in Mermaid', async () => {
-  const result = await convertDrawio(bytes(source.replace('target="db"','')), {}, env);
+  const result = await convertDrawio(bytes(source.replace('target="db"', '')), {}, env);
   assert.match(result.markdown, /接続先不明/);
   assert.doesNotMatch(result.markdown, /-\.->/);
 });
@@ -129,25 +152,49 @@ for (const attachment of [true, false]) {
       assert.doesNotMatch(result.pages[0].markdown, /EC2/);
       const limited = await convertPdf(doc, { ocrMode: 'never', pageRange: '1' }, env);
       assert.equal(limited.diagrams.length, 0);
-    } finally { await doc.loadingTask.destroy(); }
+    } finally {
+      await doc.loadingTask.destroy();
+    }
   });
 }
 
 test('figure alt retained, links omitted; never disables both OCR paths', async () => {
-  const page = { getViewport: () => ({ width: 500, height: 700 }), getStructTree: () => ({ children: [
-    { role:'Figure', alt:'Diagram of service flow' }, { role:'Link', alt:'Other link' },
-  ] }) };
+  const page = {
+    getViewport: () => ({ width: 500, height: 700 }),
+    getStructTree: () => ({
+      children: [
+        { role: 'Figure', alt: 'Diagram of service flow' },
+        { role: 'Link', alt: 'Other link' },
+      ],
+    }),
+  };
   const doc = { numPages: 1, getPage: () => page };
   let calls = 0;
-  const result = await convertPdf(doc, { ocrMode:'never' }, { extractWords: () => [], extractImages: () => { calls++; return []; }, renderPage: () => calls++ });
+  const result = await convertPdf(
+    doc,
+    { ocrMode: 'never' },
+    {
+      extractWords: () => [],
+      extractImages: () => {
+        calls++;
+        return [];
+      },
+      renderPage: () => calls++,
+    },
+  );
   assert.equal(calls, 0);
   assert.deepEqual(result.pages[0].figureAlt, ['Diagram of service flow']);
 });
 
 test('separate placements of an identical image with nested transforms', () => {
   const { OPS, Util } = pdfjs;
-  const ops = { fnArray:[OPS.save, OPS.transform, OPS.paintImageXObject, OPS.restore, OPS.paintImageXObjectRepeat],
-    argsArray:[null, [50,0,0,30,10,40], ['logo'], null, ['logo',20,25,[80,90,120,90]]] };
-  assert.deepEqual(imagePlacements(ops,[1,0,0,-1,0,200],OPS,Util.transform).get('logo'),
-    [[10,130,60,160],[80,85,100,110],[120,85,140,110]]);
+  const ops = {
+    fnArray: [OPS.save, OPS.transform, OPS.paintImageXObject, OPS.restore, OPS.paintImageXObjectRepeat],
+    argsArray: [null, [50, 0, 0, 30, 10, 40], ['logo'], null, ['logo', 20, 25, [80, 90, 120, 90]]],
+  };
+  assert.deepEqual(imagePlacements(ops, [1, 0, 0, -1, 0, 200], OPS, Util.transform).get('logo'), [
+    [10, 130, 60, 160],
+    [80, 85, 100, 110],
+    [120, 85, 140, 110],
+  ]);
 });
