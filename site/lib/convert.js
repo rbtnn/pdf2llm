@@ -141,7 +141,6 @@ async function convertPage(page,pageNo,opts,env,cache,stats) {
   checkCancelled(opts);
   stats.inferredDiagrams+=graphs.length;
   const info={page:pageNo,width,height,source,ocr,nativeText,blocks:layout.blocks,tables:layout.tables,images,figureAlt,graphs,warnings};
-  info.markdown=pageMarkdown(info);
   return info;
 }
 
@@ -159,10 +158,8 @@ export async function convertPdf(pdfDoc,options,env) {
     finally { page.cleanup?.(); }
     env.progress?.({...event,stage:'page-done'});
   }
-  if (opts.removeMargins) {
-    removeRepeatedMargins(pages);
-    for (const page of pages) page.markdown=pageMarkdown(page);
-  }
+  if (opts.removeMargins) removeRepeatedMargins(pages);
+  for (const page of pages) page.markdown=pageMarkdown(page);
   const mdPages=pages.map(p=>p.markdown);
   // Document attachments cannot safely be attributed to a selected subset of pages.
   const diagrams=opts.pageRange || !opts.diagrams ? [] : await embeddedDiagrams(pdfDoc,env);

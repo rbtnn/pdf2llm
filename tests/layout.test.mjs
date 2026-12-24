@@ -70,7 +70,18 @@ test('only repeated isolated margin blocks are marked; a unique title is retaine
   ]}));
   removeRepeatedMargins(pages);
   assert.equal(pages[0].blocks[0].omitted,'repeated-margin');
-  assert.match(pages[0].markdown,/Content 1/);
+  assert.equal(pages[0].blocks[1].omitted,undefined);
+});
+
+test('margin filtering does not remove identical text in the body',async()=>{
+  const page={getViewport:()=>({width:600,height:800})};
+  const env={extractWords:()=>[word(10,5,'Manual'),word(10,170,'Manual'),word(10,780,'Footer')]};
+  const doc={numPages:3,getPage:()=>page};
+  const a=await convertPdf(doc,{removeMargins:true},env);
+  assert.equal(a.pages[0].markdown,'## ページ 1\n\nManual');
+  assert.equal(a.pages[0].blocks[2].markdown,'Footer');
+  const b=await convertPdf(doc,{},env);
+  assert.match(b.pages[0].markdown,/Footer/);
 });
 
 test('caption must be near and unambiguous',()=>{

@@ -111,12 +111,8 @@ export function removeRepeatedMargins(pages) {
       candidates.push({page,block,key});
     }
   }
-  for (const {page,block,key} of candidates) {
-    if (seen.get(key).size<Math.max(3,pages.length*.7)) continue;
-    block.omitted='repeated-margin';
-    const original=page.markdown.split('\n\n');
-    const index=key.startsWith('top')?original.indexOf(block.markdown,1):original.lastIndexOf(block.markdown);
-    if (index>0) { original.splice(index,1); page.markdown=original.join('\n\n'); }
+  for (const {block,key} of candidates) {
+    if (seen.get(key).size>=Math.max(3,pages.length*.7)) block.omitted='repeated-margin';
   }
 }
 
@@ -125,6 +121,6 @@ export function captionFor(words,box) {
   const [l,t,r,b]=box;
   const candidates=buildRows(words.filter(w=>w.x1>l && w.x0<r &&
     ((w.y0>=b-3 && w.y0<b+35) || (w.y1<=t+3 && w.y1>t-35))));
-  const labels=candidates.map(text).filter(s=>/^(?:図|Fig(?:ure)?\.?)\s*[\dA-Z一二三四五六七八九十]/i.test(s));
+  const labels=candidates.map(text).filter(s=>/^(?:図|[Ff]ig(?:ure)?\.?)\s*[\dA-Z一二三四五六七八九十]/.test(s));
   return labels.length===1 ? labels[0] : null;
 }
