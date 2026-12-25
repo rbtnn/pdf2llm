@@ -562,6 +562,7 @@ pub fn geometry(im: &RgbImage, nodes: Vec<Node>) -> Geometry {
             mask[y * w + l..y * w + r].fill(false);
         }
     }
+    g.rules = crate::linework::raster(im);
     let boundaries = frames(im, &g.nodes);
     g.nodes.extend(boundaries);
     let a = runs(&mask, w, h, false);
@@ -654,5 +655,6 @@ pub fn geometry(im: &RgbImage, nodes: Vec<Node>) -> Geometry {
             }
         }
     }
+    crate::linework::frames(&mut g, (w.max(h) as f64 / 1600.).clamp(1., 2.5));
     g
 }

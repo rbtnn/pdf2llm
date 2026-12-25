@@ -4,6 +4,9 @@ mod document;
 mod drawio;
 mod graph;
 mod layout;
+mod linework;
+#[cfg(test)]
+mod linework_tests;
 mod ocr;
 mod strips;
 #[cfg(test)]

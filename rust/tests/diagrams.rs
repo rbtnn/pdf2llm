@@ -113,7 +113,7 @@ fn distinguish_explicit_groups_inferred_frames_legends_and_unresolved_lines() {
       <mxCell id="legend" parent="key" vertex="1" value="Messages" style="text;"><mxGeometry x="100" y="10" width="90" height="20"/></mxCell>
       <mxCell id="example" parent="key" edge="1" style="strokeColor=#008800;dashed=1;"><mxGeometry><mxPoint x="10" y="20" as="sourcePoint"/><mxPoint x="90" y="20" as="targetPoint"/></mxGeometry></mxCell>
       <mxCell id="dangling" parent="key" edge="1"><mxGeometry><mxPoint x="10" y="70" as="sourcePoint"/><mxPoint x="90" y="70" as="targetPoint"/></mxGeometry></mxCell>
-      <mxCell id="link" parent="L" edge="1" source="s" target="e" style="strokeColor=#008800;dashed=1;"/>
+      <mxCell id="link" parent="L" edge="1" source="s" target="e" style="strokeColor=#008800;dashed=1;"><mxGeometry relative="1" as="geometry"><mxPoint x="1" y="2" as="sourcePoint"/><Array as="points"><mxPoint x="120" y="110"/><mxPoint x="120" y="200"/></Array></mxGeometry></mxCell>
     </root></mxGraphModel>"##).unwrap();
     let status = Command::new(env!("CARGO_BIN_EXE_pdf2llm"))
         .arg("--json")
@@ -136,6 +136,11 @@ fn distinguish_explicit_groups_inferred_frames_legends_and_unresolved_lines() {
     assert_eq!(g["edges"][0]["resolved"], false);
     assert!(g["edges"][1]["legend_label"].is_null());
     assert_eq!(g["edges"][2]["resolved"], true);
+    assert_eq!(
+        g["edges"][2]["points"],
+        serde_json::json!([[120.0, 110.0], [120.0, 200.0]])
+    );
+    assert_eq!(nodes[1]["outline"]["color"], "default");
     assert_eq!(g["edges"][2]["legend_hint"], "Messages");
     assert_eq!(g["edges"][2]["label"], "");
     let md = fs::read_to_string(folder.join("frames.md")).unwrap();

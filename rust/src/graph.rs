@@ -1,5 +1,6 @@
 //! Evidence shared by draw.io, native PDF paths and raster diagrams.
 use crate::layout::Span;
+use crate::linework::{Rule, Stroke};
 use serde::Serialize;
 use std::collections::HashMap;
 use std::fmt::Write;
@@ -17,6 +18,8 @@ pub struct Node {
     pub inferred_parent: Option<String>,
     pub bbox: Option<Bounds>,
     pub similarity: Option<f32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outline: Option<Stroke>,
 }
 #[derive(Debug, Serialize, Default)]
 pub struct Edge {
@@ -184,6 +187,32 @@ impl Diagram {
             }
         }
         render_nodes(&mut flow, &children, "", 1);
+        if self.nodes.iter().any(|n| n.outline.is_some()) {
+            md.push_str(
+                "\n枠の情報（色・線種・内側の ID。図上の包含で、通信や権限を意味しません）:\n\n",
+            );
+            for n in &self.nodes {
+                let Some(s) = &n.outline else {
+                    continue;
+                };
+                let id = &ids[n.id.as_str()];
+                let inner = children
+                    .get(id.as_str())
+                    .map(|v| v.iter().map(|(k, _)| *k).collect::<Vec<_>>().join(", "))
+                    .unwrap_or_default();
+                let _ = writeln!(
+                    md,
+                    "- {id} {} {}{}",
+                    cell(&s.color),
+                    if s.dashed { "破線" } else { "実線" },
+                    if inner.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" → 内側: {inner}")
+                    }
+                );
+            }
+        }
         if self.edges.iter().any(|e| e.legend_label.is_some()) {
             md.push_str("\n凡例候補（横線と隣接ラベルから推定。接続には含めません）:\n\n");
             for e in &self.edges {
@@ -215,7 +244,11 @@ impl Diagram {
                 md,
                 "- {a} {arrow} {b}（{}）{}",
                 if self.source == "raster" {
-                    "推定"
+                    if e.dashed {
+                        "破線・推定"
+                    } else {
+                        "推定"
+                    }
                 } else if e.dashed {
                     "破線"
                 } else {
@@ -223,12 +256,12 @@ impl Diagram {
                 },
                 format_args!(
                     "{}{}",
+                    cell(&e.label),
                     if e.color.is_empty() {
                         String::new()
                     } else {
-                        format!("[{}] ", cell(&e.color))
-                    },
-                    cell(&e.label)
+                        format!(" [{}]", cell(&e.color))
+                    }
                 )
             );
             if !e.resolved {
@@ -277,6 +310,7 @@ pub struct Geometry {
     pub nodes: Vec<Node>,
     pub lines: Vec<(Vec<Point>, bool)>,
     pub heads: Vec<(Point, Point)>,
+    pub rules: Vec<Rule>,
 }
 pub fn distance(a: Point, b: Point) -> f64 {
     (a[0] - b[0]).hypot(a[1] - b[1])
@@ -333,7 +367,33 @@ pub fn vector(doc: &pdf_oxide::PdfDocument, index: usize, top: f64) -> Geometry 
             .dash_pattern
             .as_ref()
             .is_some_and(|(v, _)| !v.is_empty());
+        let style = path.stroke_color.as_ref().map(|c| Stroke {
+            color: format!(
+                "#{:02X}{:02X}{:02X}",
+                (c.r * 255.).round() as u8,
+                (c.g * 255.).round() as u8,
+                (c.b * 255.).round() as u8
+            ),
+            width: f64::from(path.stroke_width),
+            dashed,
+        });
         let mut flush = |pts: &mut Vec<Point>, close: bool| {
+            if let Some(s) = &style {
+                let remaining = 2500usize.saturating_sub(g.rules.len());
+                for seg in pts.windows(2).take(remaining) {
+                    if distance(seg[0], seg[1]) >= 8. {
+                        g.rules.push(Rule::new(seg[0], seg[1], s.clone()));
+                    }
+                }
+                if close
+                    && pts.len() >= 3
+                    && g.rules.len() < 2500
+                    && distance(pts[0], pts[pts.len() - 1]) >= 8.
+                {
+                    g.rules
+                        .push(Rule::new(pts[pts.len() - 1], pts[0], s.clone()));
+                }
+            }
             if pts.len() >= 2 && distance(pts[0], pts[pts.len() - 1]) < 0.1 {
                 pts.pop();
             }
@@ -371,6 +431,7 @@ pub fn vector(doc: &pdf_oxide::PdfDocument, index: usize, top: f64) -> Geometry 
                     g.nodes.push(Node {
                         bbox: Some(bbox),
                         shape: "rectangle".into(),
+                        outline: style.clone(),
                         ..Default::default()
                     });
                 }
@@ -399,6 +460,7 @@ pub fn vector(doc: &pdf_oxide::PdfDocument, index: usize, top: f64) -> Geometry 
             break;
         }
     }
+    crate::linework::frames(&mut g, 1.);
     g
 }
 impl Geometry {
@@ -410,6 +472,7 @@ impl Geometry {
         {
             return None;
         }
+        crate::linework::filter_wires(&mut self, scale);
         self.nodes
             .sort_by(|a, b| area(a.bbox.unwrap()).total_cmp(&area(b.bbox.unwrap())));
         let mut nodes = Vec::<Node>::new();
@@ -422,9 +485,13 @@ impl Geometry {
                     .zip(bb)
                     .all(|(a, b)| (*a - b).abs() < 2. * scale)
             }) {
+                if existing.outline.is_none() {
+                    existing.outline = n.outline;
+                }
                 if !n.service.is_empty() {
                     existing.service = n.service;
                     existing.similarity = n.similarity;
+                    existing.shape = n.shape;
                 }
             } else {
                 n.id = format!("n{}", nodes.len() + 1);
@@ -434,12 +501,24 @@ impl Geometry {
         let mut group = vec![false; nodes.len()];
         for i in 0..nodes.len() {
             let bb = nodes[i].bbox?;
-            if let Some(j) = nodes.iter().position(|n| {
+            let mut containers = nodes.iter().enumerate().filter(|(_, n)| {
                 let b = n.bbox.unwrap();
-                area(b) > area(bb) * 1.08 && inside([bb[0], bb[1]], b) && inside([bb[2], bb[3]], b)
-            }) {
-                group[j] = true;
-                nodes[i].parent = Some(nodes[j].id.clone());
+                n.service.is_empty()
+                    && area(b) > area(bb) * 1.08
+                    && inside([bb[0], bb[1]], b)
+                    && inside([bb[2], bb[3]], b)
+            });
+            if let Some((j, smallest)) = containers.next() {
+                // Do not choose an arbitrary parent in the intersection of two
+                // unrelated frames. Neither a service tile nor a label is a frame.
+                let [l, t, r, b] = smallest.bbox?;
+                if containers.all(|(_, n)| {
+                    let [x, y, u, v] = n.bbox.unwrap();
+                    x <= l + scale && y <= t + scale && u >= r - scale && v >= b - scale
+                }) {
+                    group[j] = true;
+                    nodes[i].parent = Some(nodes[j].id.clone());
+                }
             }
         }
         let mut outside = Vec::new();
@@ -542,6 +621,7 @@ impl Geometry {
         let allow_plain = source != "raster" && (!self.heads.is_empty() || nodes.len() <= 6);
         let (mut edges, junctions, uncertain) =
             crate::wires::trace(self.lines, &nodes, scale, endpoint, allow_plain);
+        crate::linework::annotate(&mut edges, &self.rules, scale);
         nodes.extend(junctions);
         if edges.len() < 200 {
             for w in outside {
@@ -564,13 +644,30 @@ impl Geometry {
                 }
             }
         }
-        if edges.is_empty() && !nodes.iter().any(|n| !n.service.is_empty()) {
+        // Framed, labelled sections convey structure even without arrows. Do not
+        // turn a flat grid of text cells or an ordinary page border into a diagram.
+        let nested = nodes.iter().enumerate().any(|(i, n)| {
+            group.get(i) == Some(&true)
+                && n.outline.is_some()
+                && !n.label.is_empty()
+                && nodes
+                    .iter()
+                    .filter(|child| {
+                        child.parent.as_ref() == Some(&n.id)
+                            && child.outline.is_some()
+                            && !child.label.is_empty()
+                    })
+                    .count()
+                    >= 2
+        });
+        if edges.is_empty() && !nested && !nodes.iter().any(|n| !n.service.is_empty()) {
             return None;
         }
         let mut keep = vec![false; nodes.len()];
         for (i, n) in nodes.iter().enumerate() {
-            keep[i] =
-                !n.service.is_empty() || edges.iter().any(|e| e.source == n.id || e.target == n.id);
+            keep[i] = !n.service.is_empty()
+                || edges.iter().any(|e| e.source == n.id || e.target == n.id)
+                || (nested && n.outline.is_some() && n.parent.is_some() && !n.label.is_empty());
         }
         for i in 0..nodes.len() {
             if keep[i] {

@@ -354,6 +354,29 @@ fn graph(model: roxmltree::Node<'_, '_>, name: &str) -> Result<Diagram> {
                 .map(|p| p.id.to_owned()),
             bbox,
             similarity: None,
+            outline: if (shape.contains(".group_")
+                || matches!(shape, "rounded" | "rectangle" | "swimlane"))
+                && c.style.get("strokeColor") != Some(&"none")
+                && c.style.get("strokeWidth") != Some(&"0")
+            {
+                Some(crate::linework::Stroke {
+                    color: c
+                        .style
+                        .get("strokeColor")
+                        .copied()
+                        .unwrap_or("default")
+                        .into(),
+                    width: c
+                        .style
+                        .get("strokeWidth")
+                        .and_then(|v| v.parse::<f64>().ok())
+                        .filter(|v| v.is_finite() && *v > 0.)
+                        .unwrap_or(1.),
+                    dashed: c.style.get("dashed") == Some(&"1"),
+                })
+            } else {
+                None
+            },
             inferred_parent: None,
         });
     }
@@ -372,14 +395,37 @@ fn graph(model: roxmltree::Node<'_, '_>, name: &str) -> Result<Diagram> {
         let mut parts = vec![c.label.as_str()];
         parts.extend(labels.remove(c.id).unwrap_or_default());
         parts.retain(|s| !s.is_empty());
-        let points = if from.is_empty() && to.is_empty() {
-            line_points(c)
+        // Explicit connector waypoints are useful even when the source and target
+        // are given by ID. Do not treat stale sourcePoint/targetPoint as overrides.
+        let bends: Vec<[f64; 2]> = c
+            .xml
+            .descendants()
+            .filter(|n| {
+                n.has_tag_name("mxPoint")
+                    && n.parent_element().is_some_and(|a| {
+                        a.has_tag_name("Array") && a.attribute("as") == Some("points")
+                    })
+            })
+            .filter_map(|n| {
+                let x = n.attribute("x").unwrap_or("0").parse::<f64>().ok()?;
+                let y = n.attribute("y").unwrap_or("0").parse::<f64>().ok()?;
+                (x.is_finite() && y.is_finite()).then_some([x, y])
+            })
+            .collect();
+        let free = from.is_empty() && to.is_empty();
+        let points = if free {
+            let mut p = line_points(c);
+            if p.len() == 2 {
+                p.splice(1..1, bends);
+            }
+            p
         } else {
-            vec![]
+            bends
         };
         let mut legend_label = None;
         if let [a, b] = points.as_slice() {
-            if (a[1] - b[1]).abs() < 1.
+            if free
+                && (a[1] - b[1]).abs() < 1.
                 && free_lines.get(c.parent).copied().unwrap_or(0) >= 2
                 && ids.contains(c.parent)
             {

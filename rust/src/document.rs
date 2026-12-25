@@ -109,6 +109,8 @@ pub struct Page {
     spans: Vec<Span>,
     images: Vec<Figure>,
     graphs: Vec<Diagram>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rules: Vec<crate::linework::Rule>,
     figure_alt: Vec<String>,
     tables: Vec<Vec<Vec<Cell>>>,
 }
@@ -118,6 +120,8 @@ struct Figure {
     height: u32,
     placement: Option<[f64; 4]>,
     ocr: Vec<Span>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    rules: Vec<crate::linework::Rule>,
     text: String,
     graphs: Vec<Diagram>,
 }
@@ -370,8 +374,15 @@ fn picture(im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
         .collect();
     sizes.sort_by(f64::total_cmp);
     let scale = (sizes.get(sizes.len() / 2).copied().unwrap_or(42.) / 30.).clamp(1., 3.);
+    let mut rules = Vec::new();
     let geom = if cfg.diagrams {
         let mut geometry = bitmap::geometry(raster, icons.clone());
+        if cfg.json {
+            rules = geometry.rules.clone();
+            for r in &mut rules {
+                r.project(sx, sy);
+            }
+        }
         if geometry.nodes.len() > 500 || geometry.lines.len() > 1400 {
             // Dense pages may exceed the wire-tracing budget. Keep the service
             // evidence even when the wiring has to be omitted.
@@ -406,6 +417,9 @@ fn picture(im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
                 .push("接続を復元できませんでした。線がないことを意味しません。".into());
         }
         for n in &mut g.nodes {
+            if let Some(style) = &mut n.outline {
+                style.width *= (sx + sy) * 0.5;
+            }
             if let Some([l, t, r, b]) = n.bbox {
                 n.bbox = Some([l * sx, t * sy, r * sx, b * sy]);
             }
@@ -432,6 +446,7 @@ fn picture(im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
         width,
         height,
         ocr: words,
+        rules,
         text,
         graphs,
         placement: None,
@@ -777,7 +792,11 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                                     scanned = true;
                                 }
                                 f.placement = pos;
-                                if !f.text.is_empty() || !f.graphs.is_empty() || !f.ocr.is_empty() {
+                                if !f.text.is_empty()
+                                    || !f.graphs.is_empty()
+                                    || !f.ocr.is_empty()
+                                    || !f.rules.is_empty()
+                                {
                                     p.images.push(f);
                                 }
                             }
@@ -851,6 +870,9 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                         }
                     }
                 }
+            }
+            if cfg.json {
+                p.rules = geom.rules.clone();
             }
             if let Some(g) = geom.recover("vector", &p.spans, 1.) {
                 p.graphs.push(g);
@@ -932,6 +954,7 @@ pub fn read(path: &Path, cfg: &Config) -> Result<Report> {
                 markdown: f.text,
                 spans: f.ocr,
                 graphs: f.graphs,
+                rules: f.rules,
                 ..Default::default()
             });
         }
