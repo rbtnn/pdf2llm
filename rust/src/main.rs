@@ -5,6 +5,7 @@ mod drawio;
 mod graph;
 mod layout;
 mod ocr;
+mod strips;
 #[cfg(test)]
 mod tests;
 mod wires;
@@ -33,6 +34,7 @@ Usage: pdf2llm [options] <file or directory> ...
   --ocr auto|never|always   Embedded Japanese/English OCR (default auto)
   --no-images         Skip PDF image processing
   --no-diagrams       Skip inferred diagrams and embedded draw.io data
+  --with-drawio FILE  Attach a separate editable diagram to one PDF (all pages)
   --no-tables         Disable PDF table reconstruction
   --remove-margins    Ask the PDF engine to omit running headers/footers
   --max-ocr-images N  Limit the number of embedded images per PDF (default 40)
@@ -101,6 +103,7 @@ fn run() -> Result<()> {
             Some("--json") => cfg.json = true,
             Some("--no-images") => cfg.images = false,
             Some("--no-diagrams") => cfg.diagrams = false,
+            Some("--with-drawio") => cfg.companion = Some(PathBuf::from(value()?)),
             Some("--no-tables") => cfg.tables = false,
             Some("--remove-margins") => cfg.remove_margins = true,
             Some("--pages") => cfg.range = Some(value()?.to_string_lossy().into_owned()),
@@ -146,6 +149,15 @@ fn run() -> Result<()> {
     }
     if files.is_empty() {
         return Err(HELP.into());
+    }
+    if cfg.companion.is_some()
+        && (files.len() != 1
+            || Kind::of(&files[0]) != Some(Kind::Pdf)
+            || cfg.range.is_some()
+            || !cfg.diagrams
+            || cfg.body)
+    {
+        return Err("--with-drawio requires one PDF and cannot be combined with --pages, --body or --no-diagrams".into());
     }
     files.sort();
     let stdout = dir.as_deref() == Some(Path::new("-"));

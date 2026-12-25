@@ -13,6 +13,8 @@ pub struct Node {
     pub service: String,
     pub shape: String,
     pub parent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inferred_parent: Option<String>,
     pub bbox: Option<Bounds>,
     pub similarity: Option<f32>,
 }
@@ -23,6 +25,10 @@ pub struct Edge {
     pub label: String,
     pub direction: String,
     pub dashed: bool,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub color: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legend_label: Option<String>,
     pub resolved: bool,
     pub points: Vec<Point>,
 }
@@ -96,6 +102,7 @@ impl Diagram {
             let parent = n
                 .parent
                 .as_deref()
+                .or(n.inferred_parent.as_deref())
                 .and_then(|k| ids.get(k))
                 .map(String::as_str)
                 .unwrap_or("");
@@ -105,9 +112,14 @@ impl Diagram {
                 .unwrap_or_default();
             let _ = writeln!(
                 md,
-                "| {id} | {} | {}{score} | {parent} |",
+                "| {id} | {} | {}{score} | {parent}{} |",
                 cell(&n.label),
-                cell(ty)
+                cell(ty),
+                if n.inferred_parent.is_some() {
+                    "（配置から推定）"
+                } else {
+                    ""
+                }
             );
             children.entry(parent).or_default().push((
                 id,
@@ -135,10 +147,25 @@ impl Diagram {
             }
         }
         render_nodes(&mut flow, &children, "", 1);
-        if !self.edges.is_empty() {
+        if self.edges.iter().any(|e| e.legend_label.is_some()) {
+            md.push_str("\n凡例候補（横線と隣接ラベルから推定。接続には含めません）:\n\n");
+            for e in &self.edges {
+                if let Some(label) = &e.legend_label {
+                    let _ = writeln!(
+                        md,
+                        "- {} {} {}: {}",
+                        cell(&e.color),
+                        if e.dashed { "破線" } else { "実線" },
+                        e.direction,
+                        cell(label)
+                    );
+                }
+            }
+        }
+        if self.edges.iter().any(|e| e.legend_label.is_none()) {
             md.push_str("\n接続（図中の矢印であり、実際の通信許可を示しません）:\n\n");
         }
-        for e in &self.edges {
+        for e in self.edges.iter().filter(|e| e.legend_label.is_none()) {
             let key = |s: &str| ids.get(s).map(String::as_str).unwrap_or("不明");
             let (a, b) = (key(&e.source), key(&e.target));
             let arrow = match e.direction.as_str() {
@@ -157,7 +184,15 @@ impl Diagram {
                 } else {
                     "実線"
                 },
-                cell(&e.label)
+                format_args!(
+                    "{}{}",
+                    if e.color.is_empty() {
+                        String::new()
+                    } else {
+                        format!("[{}] ", cell(&e.color))
+                    },
+                    cell(&e.label)
+                )
             );
             if !e.resolved {
                 continue;

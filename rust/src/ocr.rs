@@ -119,12 +119,8 @@ fn decode(logits: &[f32], alphabet: &[&str]) -> (String, f32) {
     }
     (text.trim().to_string(), conf / n.max(1) as f32)
 }
-pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
-    let m = models()?;
+fn detect(im: &RgbImage, m: &Models) -> Result<Vec<Box4>> {
     let (w, h) = im.dimensions();
-    if w < 4 || h < 4 {
-        return Ok(Vec::new());
-    }
     let scale = (1440. / w.max(h) as f32).min(2.0);
     let size = |v: u32| ((scale * v as f32 / 32.).round().max(1.) as u32) * 32;
     let det = resize(im, size(w), size(h), FilterType::Triangle);
@@ -133,7 +129,83 @@ pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
     if data.len() != (det.width() * det.height()) as usize {
         return Err("unexpected OCR detector output".into());
     }
-    let regions = regions(&data, det.width() as usize, det.height() as usize, (w, h));
+    Ok(regions(
+        &data,
+        det.width() as usize,
+        det.height() as usize,
+        (w, h),
+    ))
+}
+
+fn starts(size: u32) -> Vec<u32> {
+    let last = size.saturating_sub(1408);
+    let steps = last.div_ceil(1088).max(1);
+    if last == 0 {
+        return vec![0];
+    }
+    (0..=steps)
+        .map(|i| ((last as u64 * i as u64) / steps as u64) as u32)
+        .collect()
+}
+
+// Keep detection near the source resolution. Overlap tiles, reject detections
+// clipped at internal seams and recognise each surviving crop only once.
+fn tiled_regions(im: &RgbImage, m: &Models) -> Result<Vec<Box4>> {
+    let (width, height) = im.dimensions();
+    if width.max(height) <= 1800 {
+        return detect(im, m);
+    }
+    let mut boxes = Vec::new();
+    let xs = starts(width);
+    let ys = starts(height);
+    if xs.len() * ys.len() > 64 {
+        return detect(im, m);
+    }
+    for &y in &ys {
+        for &x in &xs {
+            let w = width.min(1408);
+            let h = height.min(1408);
+            let tile = crop_imm(im, x, y, w, h).to_image();
+            for [l, t, r, b] in detect(&tile, m)? {
+                if (x > 0 && l < 3)
+                    || (y > 0 && t < 3)
+                    || (x + w < width && r + 3 >= w)
+                    || (y + h < height && b + 3 >= h)
+                {
+                    continue;
+                }
+                boxes.push([x + l, y + t, x + r, y + b]);
+            }
+            if boxes.len() > 6000 {
+                return Err("OCR tile region limit exceeded".into());
+            }
+        }
+    }
+    boxes.sort_by_key(|[l, t, r, b]| std::cmp::Reverse((r - l) * (b - t)));
+    let mut keep = Vec::<Box4>::new();
+    for [l, t, r, b] in boxes {
+        let duplicate = keep.iter().any(|&[x, y, u, v]| {
+            let overlap = r.min(u).saturating_sub(x.max(l)) * b.min(v).saturating_sub(y.max(t));
+            overlap * 10 >= (r - l) * (b - t) * 6
+        });
+        if !duplicate {
+            keep.push([l, t, r, b]);
+        }
+    }
+    keep.sort_by_key(|b| (b[1], b[0]));
+    if keep.is_empty() {
+        return detect(im, m);
+    }
+    Ok(keep)
+}
+
+pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
+    let m = models()?;
+    let (w, h) = im.dimensions();
+    if w < 4 || h < 4 {
+        return Ok(Vec::new());
+    }
+    let regions = tiled_regions(im, m)?;
     if regions.len() > 1500 {
         return Err("OCR region limit exceeded".into());
     }

@@ -23,6 +23,7 @@ pub struct Config {
     pub json: bool,
     pub range: Option<String>,
     pub password: Option<String>,
+    pub companion: Option<std::path::PathBuf>,
     pub ocr: Ocr,
     pub images: bool,
     pub diagrams: bool,
@@ -37,6 +38,7 @@ impl Default for Config {
             json: false,
             range: None,
             password: None,
+            companion: None,
             ocr: Ocr::Auto,
             images: true,
             diagrams: true,
@@ -125,7 +127,14 @@ pub struct Report {
     page_count: usize,
     pages: Vec<Page>,
     diagrams: Vec<Diagram>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    companion: Option<Companion>,
     pub warnings: Vec<String>,
+}
+#[derive(Serialize)]
+struct Companion {
+    file: String,
+    diagrams: Vec<Diagram>,
 }
 impl Report {
     pub fn markdown(&self, body: bool) -> String {
@@ -177,6 +186,10 @@ impl Report {
             chunks
                 .push("## 付録: draw.io 編集データ（PDF 表示との一致・ページ対応は未検証）".into());
             chunks.extend(self.diagrams.iter().map(Diagram::markdown));
+        }
+        if let Some(extra) = &self.companion {
+            chunks.push(format!("## 別ファイルの編集図面: {}\n\n元の図形 ID・接続先を使用しています。PDF からの推定とは別の情報源です。ページの対応と版の一致は未確認です。",extra.file));
+            chunks.extend(extra.diagrams.iter().map(Diagram::markdown));
         }
         chunks.join("\n\n") + "\n"
     }
@@ -257,7 +270,7 @@ fn opaque(image: DynamicImage) -> RgbImage {
     }
     DynamicImage::ImageRgba8(rgba).into_rgb8()
 }
-fn decode(bytes: &[u8]) -> Result<RgbImage> {
+pub(crate) fn decode(bytes: &[u8]) -> Result<RgbImage> {
     let format = image::guess_format(bytes).map_err(|e| e.to_string())?;
     if !matches!(format, image::ImageFormat::Png | image::ImageFormat::Jpeg) {
         return Err("expected PNG or JPEG".into());
@@ -273,25 +286,72 @@ fn decode(bytes: &[u8]) -> Result<RgbImage> {
 }
 fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
     let (width, height) = im.dimensions();
-    let icons = if cfg.diagrams {
-        bitmap::icons(&im)
+    // Bound memory for pixel masks, without throwing away small text for OCR.
+    let reduced = if cfg.diagrams && u64::from(width) * u64::from(height) > 12_000_000 {
+        let ratio = (11_000_000. / (width as f64 * height as f64)).sqrt();
+        Some(image::imageops::resize(
+            &im,
+            ((width as f64 * ratio) as u32).max(1),
+            ((height as f64 * ratio) as u32).max(1),
+            image::imageops::FilterType::Triangle,
+        ))
+    } else {
+        None
+    };
+    let raster = reduced.as_ref().unwrap_or(&im);
+    let sx = width as f64 / raster.width() as f64;
+    let sy = height as f64 / raster.height() as f64;
+    let mut icons = if cfg.diagrams {
+        bitmap::icons(raster)
     } else {
         vec![]
     };
+    // Small symbols can vanish on downsampling. Merge detections by position,
+    // not by service name: repeated symbols can represent different instances.
+    if reduced.is_some() {
+        for mut icon in bitmap::icons(&im) {
+            let [l, t, r, b] = icon.bbox.unwrap();
+            let bb = [l / sx, t / sy, r / sx, b / sy];
+            icon.bbox = Some(bb);
+            if let Some(prior) = icons.iter_mut().find(|n| {
+                n.bbox
+                    .unwrap()
+                    .iter()
+                    .zip(bb)
+                    .all(|(x, y)| (x - y).abs() <= 3.0)
+            }) {
+                if icon.similarity > prior.similarity {
+                    *prior = icon;
+                }
+            } else {
+                icons.push(icon);
+            }
+        }
+    }
     let mut sizes: Vec<_> = icons
         .iter()
         .filter_map(|i| i.bbox.map(|b| b[2] - b[0]))
         .collect();
     sizes.sort_by(f64::total_cmp);
     let scale = (sizes.get(sizes.len() / 2).copied().unwrap_or(42.) / 30.).clamp(1., 3.);
-    let geom = if cfg.diagrams && u64::from(width) * u64::from(height) <= 12_000_000 {
-        Some(bitmap::geometry(&im, icons.clone()))
+    let geom = if cfg.diagrams {
+        let mut geometry = bitmap::geometry(raster, icons.clone());
+        if geometry.nodes.len() > 500 || geometry.lines.len() > 1400 {
+            // Dense pages may exceed the wire-tracing budget. Keep the service
+            // evidence even when the wiring has to be omitted.
+            geometry = Geometry {
+                nodes: icons.clone(),
+                ..Default::default()
+            };
+        }
+        Some(geometry)
     } else {
         None
     };
     if icons.len() > 1 {
         for icon in &icons {
-            let [l, t, r, b] = icon.bbox.unwrap().map(|x| x as u32);
+            let [l, t, r, b] = icon.bbox.unwrap();
+            let [l, t, r, b] = [l * sx, t * sy, r * sx, b * sy].map(|v| v.round() as u32);
             for y in t..b {
                 for x in l..r {
                     im.put_pixel(x, y, image::Rgb([255; 3]));
@@ -300,10 +360,30 @@ fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
         }
     }
     let words = if do_ocr { ocr::recognize(&im)? } else { vec![] };
-    let graphs: Vec<_> = geom
-        .and_then(|g| g.recover("raster", &words, scale))
+    let mut scaled = words.clone();
+    for w in &mut scaled {
+        w.x /= sx;
+        w.right /= sx;
+        w.y /= sy;
+        w.size /= sy;
+    }
+    let mut graphs: Vec<_> = geom
+        .and_then(|g| g.recover("raster", &scaled, scale))
         .into_iter()
         .collect();
+    for g in &mut graphs {
+        for n in &mut g.nodes {
+            if let Some([l, t, r, b]) = n.bbox {
+                n.bbox = Some([l * sx, t * sy, r * sx, b * sy]);
+            }
+        }
+        for e in &mut g.edges {
+            for pt in &mut e.points {
+                pt[0] *= sx;
+                pt[1] *= sy;
+            }
+        }
+    }
     let text = if graphs.is_empty() && cfg.tables {
         layout::render(words.clone())
     } else {
@@ -550,7 +630,40 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
         let mut scanned = false;
         if cfg.images || empty {
             match doc.extract_images(index) {
-                Ok(images) => {
+                Ok(mut images) => {
+                    if empty
+                        && (cfg.ocr == Ocr::Auto
+                            || (cfg.ocr == Ocr::Never && cfg.diagrams && cfg.images))
+                        && images.len() > 1
+                    {
+                        let composite =
+                            crate::strips::compose(&doc, index, &images, width, height, y1);
+                        match composite.and_then(|img| {
+                            img.map(|(im, pos)| {
+                                picture(im, cfg, cfg.ocr != Ocr::Never).map(|f| (f, pos))
+                            })
+                            .transpose()
+                        }) {
+                            Ok(Some((mut f, pos)))
+                                if !f.text.is_empty() || !f.graphs.is_empty() =>
+                            {
+                                f.placement = Some(pos);
+                                p.markdown = std::mem::take(&mut f.text);
+                                p.source = if cfg.ocr == Ocr::Never {
+                                    "image"
+                                } else {
+                                    "ocr"
+                                };
+                                scanned = true;
+                                p.images.push(f);
+                                images.clear();
+                            }
+                            Err(e) => report.warnings.push(format!(
+                                "p.{num} strip composition failed, using individual images: {e}"
+                            )),
+                            _ => (),
+                        }
+                    }
                     for item in images {
                         if let Some(alt) = item
                             .marked_content_alt()
@@ -731,7 +844,27 @@ pub fn read(path: &Path, cfg: &Config) -> Result<Report> {
         ..Default::default()
     };
     match Kind::of(path).ok_or("unknown input type")? {
-        Kind::Pdf => pdf(path, cfg, &mut report)?,
+        Kind::Pdf => {
+            if let Some(extra) = &cfg.companion {
+                if Kind::of(extra) != Some(Kind::Drawio) {
+                    return Err(
+                        "--with-drawio requires a .drawio, .drawio.xml or .drawio.svg file".into(),
+                    );
+                }
+                let diagrams = drawio::parse(
+                    &fs::read_to_string(extra).map_err(|e| format!("draw.io: {e}"))?,
+                )?;
+                report.companion = Some(Companion {
+                    file: extra
+                        .file_name()
+                        .unwrap_or_default()
+                        .to_string_lossy()
+                        .into_owned(),
+                    diagrams,
+                });
+            }
+            pdf(path, cfg, &mut report)?;
+        }
         Kind::Drawio => report.sheets(
             drawio::parse(&fs::read_to_string(path).map_err(|e| e.to_string())?)?,
             cfg,

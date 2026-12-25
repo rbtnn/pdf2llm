@@ -109,7 +109,25 @@ fn service(icon: &str) -> String {
         "api_gateway" => "Amazon API Gateway",
         "application_load_balancer" => "Application Load Balancer",
         "network_load_balancer" => "Network Load Balancer",
-        "group_vpc" | "vpc" => "VPC",
+        "group_vpc" | "group_vpc2" | "vpc" => "VPC",
+        "group_security_group" => "Security Group",
+        "group_account" => "AWS Account",
+        "group_aws_cloud_alt" => "AWS Cloud",
+        "group_on_premise" | "group_on_premises" => "On-premises",
+        "group_aws_step_functions_workflow" => "AWS Step Functions Workflow",
+        "container_1" => "Container",
+        "dataCenter" | "data_center" => "Data Center",
+        "endpoints" => "VPC Endpoints",
+        "ecs_service" => "Amazon ECS Service",
+        "transit_gateway_attachment" => "Transit Gateway Attachment",
+        "cloudwatch_2" => "Amazon CloudWatch",
+        "ecr" => "Amazon ECR",
+        "access_analyzer" => "IAM Access Analyzer",
+        "vpc_network_access_analyzer" => "VPC Network Access Analyzer",
+        "personal_health_dashboard" => "AWS Personal Health Dashboard",
+        "budgets_2" => "AWS Budgets",
+        "glue_crawlers" => "AWS Glue Crawlers",
+        "glue_data_catalog" => "AWS Glue Data Catalog",
         "endpoint" => "VPC Endpoint",
         "group_private_subnet" => "Private Subnet",
         "group_public_subnet" => "Public Subnet",
@@ -134,6 +152,82 @@ struct Cell<'a> {
     label: String,
     xml: roxmltree::Node<'a, 'a>,
 }
+// A draw.io frame can be a sibling, not an XML parent. Compare only boxes
+// in the same coordinate system. Do not force a choice between overlapping frames.
+fn infer_frames(nodes: &mut [Node], layers: &HashMap<&str, &str>) {
+    let frames: Vec<_> = nodes
+        .iter()
+        .enumerate()
+        .filter_map(|(i, n)| {
+            if n.parent.is_some()
+                || !n.shape.starts_with("mxgraph.aws")
+                || !n.shape.contains(".group_")
+            {
+                return None;
+            }
+            let b = n.bbox?;
+            Some((i, b))
+        })
+        .collect();
+    if frames.len().saturating_mul(nodes.len()) > 3_000_000 {
+        return;
+    }
+    let contains = |outer: [f64; 4], inner: [f64; 4]| {
+        let [l, t, r, b] = outer;
+        let [x, y, u, v] = inner;
+        x >= l - 0.5
+            && y >= t - 0.5
+            && u <= r + 0.5
+            && v <= b + 0.5
+            && u > x
+            && v > y
+            && (r - l) * (b - t) > (u - x) * (v - y) * 1.01
+    };
+    for i in 0..nodes.len() {
+        if nodes[i].parent.is_some() {
+            continue;
+        }
+        let Some(inner) = nodes[i].bbox else { continue };
+        let mut best = None;
+        for &(j, b) in &frames {
+            if layers.get(nodes[i].id.as_str()) != layers.get(nodes[j].id.as_str())
+                || !contains(b, inner)
+            {
+                continue;
+            }
+            match best {
+                None => best = Some((j, b)),
+                Some((_, old)) if contains(old, b) => best = Some((j, b)),
+                Some((_, old)) if contains(b, old) => (),
+                _ => {
+                    best = None;
+                    break;
+                }
+            }
+        }
+        if let Some((j, _)) = best {
+            nodes[i].inferred_parent = Some(nodes[j].id.clone());
+        }
+    }
+}
+
+fn line_points(c: &Cell<'_>) -> Vec<[f64; 2]> {
+    let point = |role: &str| -> Option<[f64; 2]> {
+        let n = c
+            .xml
+            .descendants()
+            .find(|n| n.has_tag_name("mxPoint") && n.attribute("as") == Some(role))?;
+        Some([
+            n.attribute("x")?.parse().ok()?,
+            n.attribute("y")?.parse().ok()?,
+        ])
+    };
+    match (point("sourcePoint"), point("targetPoint")) {
+        (Some(a), Some(b)) => vec![a, b],
+        _ => vec![],
+    }
+}
+
 fn graph(model: roxmltree::Node<'_, '_>, name: &str) -> Result<Diagram> {
     if !model.has_tag_name("mxGraphModel") {
         return Err("missing mxGraphModel".into());
@@ -212,6 +306,11 @@ fn graph(model: roxmltree::Node<'_, '_>, name: &str) -> Result<Diagram> {
             .iter()
             .find_map(|k| c.style.get(k))
             .copied()
+            .or_else(|| {
+                ["group", "text", "image", "rounded", "swimlane"]
+                    .into_iter()
+                    .find(|k| c.style.contains_key(k))
+            })
             .unwrap_or("");
         let bbox = c
             .xml
@@ -236,16 +335,58 @@ fn graph(model: roxmltree::Node<'_, '_>, name: &str) -> Result<Diagram> {
                 .map(|p| p.id.to_owned()),
             bbox,
             similarity: None,
+            inferred_parent: None,
         });
     }
+    let layers = cells.iter().map(|c| (c.id, c.parent)).collect();
+    infer_frames(&mut g.nodes, &layers);
     let ids: HashSet<_> = g.nodes.iter().map(|n| n.id.as_str()).collect();
+    let mut free_lines = HashMap::new();
+    for c in &edges {
+        if c.xml.attribute("source").is_none() && c.xml.attribute("target").is_none() {
+            *free_lines.entry(c.parent).or_insert(0usize) += 1;
+        }
+    }
     for c in edges {
         let from = c.xml.attribute("source").unwrap_or("");
         let to = c.xml.attribute("target").unwrap_or("");
         let mut parts = vec![c.label.as_str()];
         parts.extend(labels.remove(c.id).unwrap_or_default());
         parts.retain(|s| !s.is_empty());
+        let points = if from.is_empty() && to.is_empty() {
+            line_points(c)
+        } else {
+            vec![]
+        };
+        let mut legend_label = None;
+        if let [a, b] = points.as_slice() {
+            if (a[1] - b[1]).abs() < 1.
+                && free_lines.get(c.parent).copied().unwrap_or(0) >= 2
+                && ids.contains(c.parent)
+            {
+                let right = a[0].max(b[0]);
+                let mut nearby = g.nodes.iter().filter(|n| {
+                    n.parent.as_deref() == Some(c.parent)
+                        && n.shape == "text"
+                        && !n.label.is_empty()
+                        && n.bbox.is_some_and(|[l, t, _, bottom]| {
+                            l >= right
+                                && l - right <= (a[0] - b[0]).abs() * 0.5
+                                && t <= a[1]
+                                && bottom >= a[1]
+                        })
+                });
+                if let Some(label) = nearby.next() {
+                    if nearby.next().is_none() {
+                        legend_label = Some(label.label.clone());
+                    }
+                }
+            }
+        }
         g.edges.push(Edge {
+            color: c.style.get("strokeColor").copied().unwrap_or("").into(),
+            legend_label,
+            points,
             source: from.into(),
             target: to.into(),
             label: parts.join(" / "),

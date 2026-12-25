@@ -148,7 +148,7 @@ fn match_icon(im: &RgbImage, bbox: Tile) -> Option<Node> {
 }
 pub fn icons(im: &RgbImage) -> Vec<Node> {
     let (w, h) = (im.width() as usize, im.height() as usize);
-    if w < 15 || h < 15 || w * h > 12_000_000 {
+    if w < 15 || h < 15 || w * h > 32_000_000 {
         return vec![];
     }
     let mut result = Vec::new();
