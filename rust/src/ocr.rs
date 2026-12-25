@@ -199,6 +199,69 @@ fn tiled_regions(im: &RgbImage, m: &Models) -> Result<Vec<Box4>> {
     Ok(keep)
 }
 
+fn read_crop(
+    im: &RgbImage,
+    m: &Models,
+    [l, t, r, b]: Box4,
+    enhance: bool,
+) -> Result<(String, f32)> {
+    let crop = crop_imm(im, l, t, r - l, b - t).to_image();
+    let rw = ((r - l) * 48 / (b - t)).clamp(24, 2048).next_multiple_of(8);
+    let mut input = resize(
+        &crop,
+        rw,
+        48,
+        if enhance {
+            FilterType::CatmullRom
+        } else {
+            FilterType::Triangle
+        },
+    );
+    if enhance {
+        // On tiny labels anti-aliased strokes can be closer to the background
+        // than to black. Stretch the local luminance without changing the source.
+        let mut values: Vec<u8> = input
+            .pixels()
+            .map(|p| ((77 * p[0] as u32 + 150 * p[1] as u32 + 29 * p[2] as u32) >> 8) as u8)
+            .collect();
+        values.sort_unstable();
+        let lo = values[values.len() / 30] as i32;
+        let hi = values[values.len() * 29 / 30] as i32;
+        if hi - lo >= 18 {
+            let dark = values[values.len() / 2] < 115;
+            for p in input.pixels_mut() {
+                let y = (77 * p[0] as i32 + 150 * p[1] as i32 + 29 * p[2] as i32) >> 8;
+                let v = (((y - lo) * 255) / (hi - lo)).clamp(0, 255) as u8;
+                p.0 = [if dark { 255 - v } else { v }; 3];
+            }
+        }
+    }
+    let pred = predict(&m.rec, &input, false)?;
+    if pred.shape().last() != Some(&m.alphabet.len()) {
+        return Err("OCR alphabet mismatch".into());
+    }
+    Ok(decode(&pred.to_vec(), &m.alphabet))
+}
+
+fn use_retry(text: &str, score: f32, other: &str, confidence: f32) -> bool {
+    let n = text.chars().filter(|c| c.is_alphanumeric()).count();
+    let m = other.chars().filter(|c| c.is_alphanumeric()).count();
+    // Do not prefer a confident fragment to a longer identifier. Be particularly
+    // conservative when a second pass disagrees on a numeral.
+    if m < 2 || m * 5 < n * 4 || confidence < 0.76 || confidence < score + 0.06 {
+        return false;
+    }
+    if score >= 0.70
+        && text
+            .chars()
+            .filter(char::is_ascii_digit)
+            .ne(other.chars().filter(char::is_ascii_digit))
+    {
+        return false;
+    }
+    true
+}
+
 pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
     let m = models()?;
     let (w, h) = im.dimensions();
@@ -214,14 +277,21 @@ pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
         if r <= l || b <= t {
             continue;
         }
-        let crop = crop_imm(im, l, t, r - l, b - t).to_image();
-        let rw = ((r - l) * 48 / (b - t)).clamp(24, 2048).next_multiple_of(8);
-        let input = resize(&crop, rw, 48, FilterType::Triangle);
-        let pred = predict(&m.rec, &input, false)?;
-        if pred.shape().last() != Some(&m.alphabet.len()) {
-            return Err("OCR alphabet mismatch".into());
+        let (mut text, mut confidence) = read_crop(im, m, [l, t, r, b], false)?;
+        if confidence < 0.93 && b - t <= 32 && r - l >= 10 {
+            let margin = ((b - t) / 6).clamp(2, 5);
+            let padded = [
+                l.saturating_sub(margin),
+                t.saturating_sub(1),
+                (r + margin).min(w),
+                (b + 1).min(h),
+            ];
+            let (retry, score) = read_crop(im, m, padded, true)?;
+            if use_retry(&text, confidence, &retry, score) {
+                text = retry;
+                confidence = score;
+            }
         }
-        let (text, confidence) = decode(&pred.to_vec(), &m.alphabet);
         if text.is_empty() || confidence < 0.45 {
             continue;
         }
@@ -241,6 +311,12 @@ pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn retry_does_not_replace_long_or_numeric_labels_with_confident_fragments() {
+        assert!(!super::use_retry("worker12", 0.81, "worker17", 0.99));
+        assert!(!super::use_retry("worker", 0.60, "ok", 0.98));
+        assert!(super::use_retry("w0ker", 0.52, "worker", 0.98));
+    }
     #[test]
     fn ctc_collapses_repeats_but_not_separated_characters() {
         let (s, _) = super::decode(&[0., 1., 0., 1., 1., 0., 0., 1.], &["", "日"]);

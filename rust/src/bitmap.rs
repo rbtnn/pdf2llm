@@ -102,7 +102,7 @@ fn descriptors(im: &RgbImage, [l, t, r, b]: Tile, best: &mut HashMap<&'static st
         }
     }
 }
-fn match_icon(im: &RgbImage, bbox: Tile) -> Option<Node> {
+fn match_icon(im: &RgbImage, bbox: Tile, labels: &[crate::layout::Span]) -> Option<Node> {
     let mut scores = HashMap::new();
     descriptors(im, bbox, &mut scores);
     let rank = |scores: &HashMap<&'static str, f32>| {
@@ -135,18 +135,128 @@ fn match_icon(im: &RgbImage, bbox: Tile) -> Option<Node> {
     let (name, s, v) = rank(&scores);
     // Small group decorations can resemble service tiles after downsampling.
     let minimum = if bbox[2] - bbox[0] < 36 { 0.88 } else { 0.82 };
-    if s < minimum || s - v < 0.055 {
+    let strong = s >= minimum && s - v >= 0.055;
+    let confirmed = !strong
+        && s >= 0.53
+        && s - v >= 0.025
+        && !name.is_empty()
+        && caption_matches(name, bbox, labels);
+    if !strong && !confirmed {
         return None;
     }
     Some(Node {
         service: name.into(),
         bbox: Some(bbox.map(|x| x as f64)),
-        shape: "service icon".into(),
+        shape: if confirmed {
+            "icon + OCR"
+        } else {
+            "service icon"
+        }
+        .into(),
         similarity: Some((s * 1000.).round() / 1000.),
         ..Default::default()
     })
 }
+// Require independent evidence from a nearby caption, never diagram-wide text.
+// Matching the full canonical name (or a specific abbreviation) avoids shared
+// words such as "gateway", "service", and "elastic" causing false matches.
+fn caption_matches(name: &str, [l, t, r, b]: Tile, labels: &[crate::layout::Span]) -> bool {
+    let norm = |s: &str| {
+        s.chars()
+            .filter(char::is_ascii_alphanumeric)
+            .map(|c| c.to_ascii_lowercase())
+            .collect::<String>()
+    };
+    let bare = name
+        .trim_start_matches("Amazon ")
+        .trim_start_matches("AWS ");
+    let key = norm(bare);
+    let alias = match key.as_str() {
+        "simplestorageservice" => "s3",
+        "elasticcontainerservice" => "ecs",
+        "elasticcontainerregistry" => "ecr",
+        "elasticcomputecloud" => "ec2",
+        "elastickubernetesservice" => "eks",
+        "elasticloadbalancing" => "elb",
+        "elasticfilesystem" => "efs",
+        "relationaldatabaseservice" => "rds",
+        "simplequeueservice" => "sqs",
+        "simplenotificationservice" => "sns",
+        "virtualprivatecloud" => "vpc",
+        "elasticblockstore" => "ebs",
+        "applicationloadbalancer" => "alb",
+        "networkloadbalancer" => "nlb",
+        "identityandaccessmanagement" => "iam",
+        "keymanagementservice" => "kms",
+        _ => "",
+    };
+    let (cx, w) = ((l + r) as f64 / 2., (r - l) as f64);
+    let mut nearby = labels
+        .iter()
+        .filter(|s| {
+            let d = (s.y - b as f64).max(t as f64 - s.y);
+            d >= -1.
+                && d <= w * 0.95
+                && ((s.x + s.right) * 0.5 - cx).abs() < w * 0.78
+                && s.confidence.unwrap_or(1.) >= 0.70
+        })
+        .collect::<Vec<_>>();
+    nearby.sort_by(|a, b| a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x)));
+    let text = nearby
+        .iter()
+        .map(|s| s.text.as_str())
+        .collect::<Vec<_>>()
+        .join(" ");
+    let clean = norm(&text);
+    let matches = |s: &str| {
+        !s.is_empty()
+            && (if s.len() > 3 {
+                clean.contains(s)
+            } else {
+                text.split(|c: char| !c.is_ascii_alphanumeric())
+                    .any(|token| token.eq_ignore_ascii_case(s))
+                    || clean == format!("amazon{s}")
+                    || clean == format!("aws{s}")
+            })
+    };
+    matches(&key) || matches(alias)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn caption_needs_the_right_location_confidence_and_service() {
+        let mut word = crate::layout::Span {
+            x: 10.,
+            right: 90.,
+            y: 96.,
+            size: 12.,
+            text: "Amazon S3".into(),
+            confidence: Some(0.95),
+            mono: false,
+            bold: false,
+        };
+        let matches = |name: &str, w: &crate::layout::Span| {
+            caption_matches(name, [10, 0, 90, 80], std::slice::from_ref(w))
+        };
+        assert!(matches("Amazon Simple Storage Service", &word));
+        assert!(!matches("Amazon EC2", &word));
+        word.text = "Amazon S33".into();
+        assert!(!matches("Amazon Simple Storage Service", &word));
+        word.text = "Amazon EC2".into();
+        word.y = 500.;
+        assert!(!matches("Amazon EC2", &word));
+        word.y = 96.;
+        word.confidence = Some(0.4);
+        assert!(!matches("Amazon EC2", &word));
+    }
+}
+
 pub fn icons(im: &RgbImage) -> Vec<Node> {
+    icons_with_captions(im, &[])
+}
+pub fn icons_with_captions(im: &RgbImage, labels: &[crate::layout::Span]) -> Vec<Node> {
     let (w, h) = (im.width() as usize, im.height() as usize);
     if w < 15 || h < 15 || w * h > 32_000_000 {
         return vec![];
@@ -250,7 +360,7 @@ pub fn icons(im: &RgbImage) -> Vec<Node> {
         {
             continue;
         }
-        if let Some(n) = match_icon(im, [l, t, r, b]) {
+        if let Some(n) = match_icon(im, [l, t, r, b], labels) {
             result.push(n);
         }
         attempts += 1;
@@ -306,8 +416,14 @@ fn runs(mask: &[bool], w: usize, h: usize, vertical: bool) -> Vec<Run> {
                     end: y,
                 });
             }
-            if lines.len() > 1500 {
-                return vec![];
+            // Dense text used to discard *every* line as soon as the limit
+            // was reached. Retain the longest thin candidates from all rows.
+            if lines.len() > 3200 {
+                lines.retain(|s| s.end - s.axis < 9);
+                if lines.len() > 1600 {
+                    lines.select_nth_unstable_by_key(1600, |s| std::cmp::Reverse(s.hi - s.lo));
+                    lines.truncate(1600);
+                }
             }
         }
     }
@@ -320,6 +436,9 @@ fn runs(mask: &[bool], w: usize, h: usize, vertical: bool) -> Vec<Run> {
                 .any(|p| p.mid().abs_diff(l.mid()) <= 3 && l.lo + 3 >= p.lo && l.hi <= p.hi + 3)
         {
             keep.push(l);
+            if keep.len() >= 650 {
+                break;
+            }
         }
     }
     keep

@@ -37,6 +37,26 @@ pub fn trace(
             (2..=128).contains(&p.len()) && distance(p[0], p[p.len() - 1]) > 3. * scale
         })
         .collect();
+    // The previous all-or-nothing cap discarded every bend in dense pages.
+    // Reject remote segments by their bounding boxes before exact projection.
+    let envelopes: Vec<_> = lines
+        .iter()
+        .map(|(pts, _)| {
+            let mut b = [
+                f64::INFINITY,
+                f64::INFINITY,
+                f64::NEG_INFINITY,
+                f64::NEG_INFINITY,
+            ];
+            for &[x, y] in pts {
+                b[0] = b[0].min(x - tol);
+                b[1] = b[1].min(y - tol);
+                b[2] = b[2].max(x + tol);
+                b[3] = b[3].max(y + tol);
+            }
+            b
+        })
+        .collect();
     let mut roots: Vec<_> = (0..lines.len()).collect();
     let mut terminals = Vec::new();
     let mut joins = vec![Vec::new(); lines.len()];
@@ -57,11 +77,20 @@ pub fn trace(
                 uncertain = true;
                 continue;
             }
-            if lines.len() > 360 {
-                continue;
-            }
             for (j, (other, d)) in lines.iter().enumerate() {
-                if i == j || d != dash || !attach(p, other, tol) {
+                let [l, t, r, b] = envelopes[j];
+                if i == j || d != dash || p[0] < l || p[0] > r || p[1] < t || p[1] > b {
+                    continue;
+                }
+                // In dense raster art, tightly spaced parallel rules must not
+                // form an accidental bus. Require a real corner at a bend.
+                if lines.len() > 360 && other.len() == 2 && pts.len() == 2 {
+                    let parallel = (pts[0][0] == pts[1][0]) == (other[0][0] == other[1][0]);
+                    if parallel && distance(p, other[0]).min(distance(p, other[1])) > 1.0 {
+                        continue;
+                    }
+                }
+                if !attach(p, other, tol) {
                     continue;
                 }
                 let a = find(&mut roots, i);

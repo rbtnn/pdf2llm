@@ -97,11 +97,38 @@ fn read_compressed_sheet_and_skip_unresolved_edges_in_mermaid() {
     assert!(!md.contains("-->"));
 }
 #[test]
+fn formatting_runs_do_not_split_identifiers() {
+    let g=drawio::parse(r#"<mxGraphModel><root><mxCell id="x" vertex="1" style="html=1" value="&lt;span&gt;XYZ&lt;/span&gt;&lt;b&gt;123&lt;/b&gt;&lt;br&gt;Unit"/></root></mxGraphModel>"#).unwrap();
+    assert_eq!(g[0].nodes[0].label, "XYZ123 Unit");
+}
+#[test]
 fn reject_cycles() {
     assert!(
         drawio::parse("<mxGraphModel><root><mxCell id='a' parent='a'/></root></mxGraphModel>")
             .is_err()
     );
+}
+#[test]
+fn a_bend_survives_hundreds_of_unrelated_strokes() {
+    let mut g = Geometry::default();
+    for bbox in [[0., 0., 20., 20.], [90., 100., 110., 120.]] {
+        g.nodes.push(Node {
+            label: "Box".into(),
+            bbox: Some(bbox),
+            ..Default::default()
+        });
+    }
+    g.lines.push((vec![[20., 10.], [100., 10.]], false));
+    g.lines.push((vec![[100., 10.], [100., 100.]], false));
+    g.heads.push(([100., 100.], [100., 94.]));
+    for i in 0..400 {
+        let y = 200. + 10. * i as f64;
+        g.lines.push((vec![[0., y], [40., y]], false));
+    }
+    let d = g.recover("raster", &[], 1.).unwrap();
+    assert_eq!(d.edges.len(), 1);
+    assert_eq!(d.edges[0].direction, "forward");
+    assert_eq!(d.edges[0].points.len(), 3);
 }
 #[test]
 fn an_intersection_without_an_endpoint_is_not_a_junction() {

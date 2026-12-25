@@ -29,6 +29,8 @@ pub struct Edge {
     pub color: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub legend_label: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub legend_hint: Option<String>,
     pub resolved: bool,
     pub points: Vec<Point>,
 }
@@ -89,6 +91,35 @@ impl Diagram {
             .enumerate()
             .map(|(i, n)| (n.id.as_str(), format!("N{}", i + 1)))
             .collect();
+        // Large diagrams often contain many instances with the same label. Make
+        // every link readable without first looking up two opaque node IDs.
+        let by_id: HashMap<_, _> = self.nodes.iter().map(|n| (n.id.as_str(), n)).collect();
+        let endpoint_name = |s: &str| {
+            let Some(n) = by_id.get(s) else {
+                return String::new();
+            };
+            let name = match (n.service.as_str(), n.label.as_str()) {
+                ("", "") => n.shape.clone(),
+                ("", label) => label.into(),
+                (ty, label) if label.is_empty() || label.eq_ignore_ascii_case(ty) => ty.into(),
+                (ty, label) => format!("{ty}: {label}"),
+            };
+            let parent = n
+                .parent
+                .as_deref()
+                .or(n.inferred_parent.as_deref())
+                .and_then(|p| ids.get(p));
+            if let Some(p) = parent {
+                format!(
+                    "{} [{}{}]",
+                    cell(&name),
+                    p,
+                    if n.inferred_parent.is_some() { "?" } else { "" }
+                )
+            } else {
+                cell(&name)
+            }
+        };
         let mut flow = "```mermaid\nflowchart TD\n".to_string();
         let mut children: HashMap<&str, Vec<(&str, String)>> = HashMap::new();
         md.push_str("| ID | ラベル | 図形 / サービス | 親グループ |\n| --- | --- | --- | --- |\n");
@@ -108,7 +139,13 @@ impl Diagram {
                 .unwrap_or("");
             let score = n
                 .similarity
-                .map(|v| format!("（類似度 {v:.3}）"))
+                .map(|v| {
+                    if n.shape == "icon + OCR" {
+                        format!("（類似度 {v:.3}・OCR併用候補）")
+                    } else {
+                        format!("（類似度 {v:.3}）")
+                    }
+                })
                 .unwrap_or_default();
             let _ = writeln!(
                 md,
@@ -163,7 +200,7 @@ impl Diagram {
             }
         }
         if self.edges.iter().any(|e| e.legend_label.is_none()) {
-            md.push_str("\n接続（図中の矢印であり、実際の通信許可を示しません）:\n\n");
+            md.push_str("\n接続（図上の表記であり、通信許可を示しません。角括弧内は親、? は配置からの推定）:\n\n");
         }
         for e in self.edges.iter().filter(|e| e.legend_label.is_none()) {
             let key = |s: &str| ids.get(s).map(String::as_str).unwrap_or("不明");
@@ -196,6 +233,15 @@ impl Diagram {
             );
             if !e.resolved {
                 continue;
+            }
+            let _ = writeln!(
+                md,
+                "  - {} {arrow} {}",
+                endpoint_name(&e.source),
+                endpoint_name(&e.target)
+            );
+            if let Some(hint) = &e.legend_hint {
+                let _ = writeln!(md, "  - 凡例との一致候補: {}", cell(hint));
             }
             let (a, b) = if e.direction == "reverse" {
                 (b, a)

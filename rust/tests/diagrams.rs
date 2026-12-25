@@ -136,8 +136,11 @@ fn distinguish_explicit_groups_inferred_frames_legends_and_unresolved_lines() {
     assert_eq!(g["edges"][0]["resolved"], false);
     assert!(g["edges"][1]["legend_label"].is_null());
     assert_eq!(g["edges"][2]["resolved"], true);
+    assert_eq!(g["edges"][2]["legend_hint"], "Messages");
+    assert_eq!(g["edges"][2]["label"], "");
     let md = fs::read_to_string(folder.join("frames.md")).unwrap();
     assert!(md.contains("配置から推定") && md.contains("凡例候補"));
+    assert!(md.contains("Amazon ECS Service [N2?] → Amazon EC2 [N1]"));
     assert_eq!(md.matches("不明 → 不明").count(), 1);
     fs::remove_dir_all(folder).unwrap();
 }

@@ -70,18 +70,37 @@ pub fn embedded_png(bytes: &[u8]) -> Result<Option<String>> {
 }
 fn clean(s: &str, html: bool) -> String {
     let mut text = String::new();
-    let mut tag = false;
-    for c in s.chars() {
-        match c {
-            '<' if html => tag = true,
-            '>' if tag => {
-                tag = false;
+    let mut rest = s;
+    if html {
+        while let Some((before, tail)) = rest.split_once('<') {
+            text.push_str(before);
+            let Some((tag, next)) = tail.split_once('>') else {
+                text.push('<');
+                rest = tail;
+                break;
+            };
+            // Font and emphasis runs may split an identifier in the middle.
+            let name = tag
+                .trim_matches('/')
+                .split_ascii_whitespace()
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            if matches!(
+                name.as_str(),
+                "br" | "p" | "div" | "li" | "tr" | "td" | "hr"
+            ) {
                 text.push(' ');
             }
-            _ if !tag => text.push(c),
-            _ => (),
+            if !tag.starts_with(|c: char| c.is_ascii_alphabetic() || c == '/' || c == '!') {
+                text.push('<');
+                text.push_str(tag);
+                text.push('>');
+            }
+            rest = next;
         }
     }
+    text.push_str(rest);
     if html {
         text = text
             .replace("&nbsp;", " ")
@@ -398,6 +417,30 @@ fn graph(model: roxmltree::Node<'_, '_>, name: &str) -> Result<Diagram> {
             ),
             ..Default::default()
         });
+    }
+    // Hints require an unambiguous explicit visual key. Do not overwrite labels.
+    let mut keys = HashMap::new();
+    for e in &g.edges {
+        let Some(description) = &e.legend_label else {
+            continue;
+        };
+        if e.color.is_empty() || e.color == "default" || e.color == "none" {
+            continue;
+        }
+        let key = (e.color.to_ascii_lowercase(), e.dashed, e.direction.clone());
+        keys.entry(key)
+            .and_modify(|v: &mut Option<String>| {
+                if v.as_ref() != Some(description) {
+                    *v = None;
+                }
+            })
+            .or_insert_with(|| Some(description.clone()));
+    }
+    for e in g.edges.iter_mut().filter(|e| e.resolved) {
+        e.legend_hint = keys
+            .get(&(e.color.to_ascii_lowercase(), e.dashed, e.direction.clone()))
+            .cloned()
+            .flatten();
     }
     Ok(g)
 }

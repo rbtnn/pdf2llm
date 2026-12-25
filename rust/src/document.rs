@@ -284,7 +284,7 @@ pub(crate) fn decode(bytes: &[u8]) -> Result<RgbImage> {
         .map(opaque)
         .map_err(|e| e.to_string())
 }
-fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
+fn picture(im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
     let (width, height) = im.dimensions();
     // Bound memory for pixel masks, without throwing away small text for OCR.
     let reduced = if cfg.diagrams && u64::from(width) * u64::from(height) > 12_000_000 {
@@ -328,6 +328,42 @@ fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
             }
         }
     }
+    let words = if !do_ocr {
+        vec![]
+    } else if icons.len() > 1 {
+        let mut masked = im.clone();
+        for icon in &icons {
+            let [l, t, r, b] = icon.bbox.unwrap();
+            let [l, t, r, b] = [l * sx, t * sy, r * sx, b * sy].map(|v| v.round() as u32);
+            for y in t..b {
+                for x in l..r {
+                    masked.put_pixel(x, y, image::Rgb([255; 3]));
+                }
+            }
+        }
+        ocr::recognize(&masked)?
+    } else {
+        ocr::recognize(&im)?
+    };
+    if cfg.diagrams && do_ocr && !words.is_empty() && icons.len() >= 2 {
+        for mut icon in bitmap::icons_with_captions(&im, &words) {
+            if icon.shape != "icon + OCR" {
+                continue;
+            }
+            let [l, t, r, b] = icon.bbox.unwrap();
+            let bb = [l / sx, t / sy, r / sx, b / sy];
+            if !icons.iter().any(|n| {
+                n.bbox
+                    .unwrap()
+                    .iter()
+                    .zip(bb)
+                    .all(|(a, b)| (a - b).abs() <= 3.)
+            }) {
+                icon.bbox = Some(bb);
+                icons.push(icon);
+            }
+        }
+    }
     let mut sizes: Vec<_> = icons
         .iter()
         .filter_map(|i| i.bbox.map(|b| b[2] - b[0]))
@@ -348,18 +384,7 @@ fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
     } else {
         None
     };
-    if icons.len() > 1 {
-        for icon in &icons {
-            let [l, t, r, b] = icon.bbox.unwrap();
-            let [l, t, r, b] = [l * sx, t * sy, r * sx, b * sy].map(|v| v.round() as u32);
-            for y in t..b {
-                for x in l..r {
-                    im.put_pixel(x, y, image::Rgb([255; 3]));
-                }
-            }
-        }
-    }
-    let words = if do_ocr { ocr::recognize(&im)? } else { vec![] };
+
     let mut scaled = words.clone();
     for w in &mut scaled {
         w.x /= sx;
@@ -372,6 +397,14 @@ fn picture(mut im: RgbImage, cfg: &Config, do_ocr: bool) -> Result<Figure> {
         .into_iter()
         .collect();
     for g in &mut graphs {
+        let assisted = g.nodes.iter().filter(|n| n.shape == "icon + OCR").count();
+        if assisted > 0 {
+            g.warnings.push(format!("画像の類似度だけでは未確定の候補 {assisted} 件は近くの OCR 文字列を併用。原図で確認してください。"));
+        }
+        if g.nodes.len() > 1 && g.edges.is_empty() {
+            g.warnings
+                .push("接続を復元できませんでした。線がないことを意味しません。".into());
+        }
         for n in &mut g.nodes {
             if let Some([l, t, r, b]) = n.bbox {
                 n.bbox = Some([l * sx, t * sy, r * sx, b * sy]);
