@@ -9,6 +9,7 @@
 ```powershell
 .\pdf2llm.exe --help
 .\pdf2llm.exe report.pdf
+.\pdf2llm.exe --json --with-drawio diagram.drawio -o output diagram.pdf
 .\pdf2llm.exe --json -o output architecture.png network.drawio
 .\pdf2llm.exe --pages 2-4,8 --password-file password.txt -o output protected.pdf
 .\pdf2llm.exe --jobs 4 --ocr never --no-images --no-diagrams -o output documents
@@ -26,6 +27,14 @@
 - `--no-diagrams` は PDF・画像の推定図や埋め込み図の出力を止めます。`--no-tables` は PDF の表認識を無効化。`--remove-margins` は PDF エンジンの反復ヘッダー・フッター除去を有効化します。
 - `--password-file` は UTF-8 のテキストファイルです。パスワードは JSON に格納しません。暗号化方式によっては開けません。
 
+## 印刷された図面 PDF と編集ファイルを照合する
+
+`--with-drawio diagram.drawio` は **明示的に指定した** 編集ファイルを PDF の末尾に別セクションとして追加します。1つの PDF に対して使い、`--pages`、`--body`、`--no-diagrams` とは併用できません。JSON では `pages`（PDF のみ）と `companion.diagrams`（別ファイル）を区別します。隣にある同名ファイルを自動で読み込むことはありません。両者が同じ版とは限らず、編集ファイルの内容が PDF にも書かれていたと仮定しません。
+
+- PDF のページが横長の連続した帯画像で構成されている場合、既定の自動 OCR では配置領域を再描画してから認識します。高解像度の画像は重なりを持つ領域に分けて小さな文字を検出します。通常の画像より時間とメモリを使うため、大判図面ではまず `--jobs 1` で試してください。
+- draw.io の `parent` は編集ファイルの明示的な親、`inferred_parent` は同じレイヤー上で図形を囲む AWS グループ枠から推定した親です。明示された親を上書きしません。重なっていてどちらの枠か判断できない場合は未確定です。推定による所属は Markdown の表にも記載します。
+- 端点 ID のない水平線がグループ内に複数あり、右に接するテキストを一意に特定できた場合、`legend_label` に凡例候補を記録します。図の接続関係には加えません。線の色と実線・破線は別に保持します。
+
 ## 抽出の根拠と限界
 
 PDFOxide で文書構造・文字・描画命令・画像を取得します。本文の表が崩れる場合は、位置情報から再構成した複数列の表を補助的に使います。元の図面の接続関係が残る draw.io は XML の ID と矢印を優先します。PDF の件名や添付に編集データがあれば、表示ページの内容と異なる可能性を明記して付録にします。
@@ -34,7 +43,7 @@ AWS のアイコンは 301 種・903 個の数値特徴量と照合します。�
 
 JSON の `pages[].markdown` は本文、`spans` は文字領域、`tables` は表とセル、`graphs` は図面、`images[]` は画像内の OCR・図面、`figure_alt` は PDF の図の代替テキスト、文書の `diagrams` は添付の編集用データです。`warnings` も確認してください。ページ内の単位は `unit` 参照。画像内はピクセル、draw.io はグループ相対座標。JS 版と JSON の形式は同一ではありません。
 
-OCR は日本語と英語を含む PP-OCR の学習済み重みを RTen で CPU 推論します。LLM は使いません。小さな文字、縦書き、コード、数値、固有名詞、複雑な表は原本との照合が必要です。大きな画像は処理量を制限します（図形推定は原則 12 MP 以下、単体の画像入力は 40 MP 以下）。
+OCR は日本語と英語を含む PP-OCR の学習済み重みを RTen で CPU 推論します。LLM は使いません。小さな文字、縦書き、コード、数値、固有名詞、複雑な表は原本との照合が必要です。大きな画像は処理量を制限します（線の推定は 12 MP を超えると縮小、単体の画像入力は 40 MP 以下）。
 
 ## ビルド
 

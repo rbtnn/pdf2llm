@@ -1,4 +1,4 @@
-pdf2llm 0.2.0 — third-party notices
+pdf2llm — third-party notices
 
 The executable includes the following third-party dependencies and data.
 The model files are PaddleOCR PP-OCR weights in ONNX format, executed

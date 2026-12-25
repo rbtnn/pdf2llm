@@ -14,6 +14,7 @@ PDF・PNG・JPEG・draw.io の内容を、画像を扱えない AI にも渡せ�
 
 ```powershell
 .\pdf2llm.exe document.pdf
+.\pdf2llm.exe --json --with-drawio diagram.drawio -o output diagram.pdf
 .\pdf2llm.exe --json -o output diagram.png topology.drawio
 .\pdf2llm.exe --jobs 4 --ocr never --no-images --no-diagrams -o output documents
 .\pdf2llm.exe --help
