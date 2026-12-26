@@ -1040,11 +1040,157 @@ fn add_toc_heading(markdown: &str) -> String {
     lines.join("\n")
 }
 
+#[derive(Clone)]
+struct HeadingFragment {
+    text: String,
+    key: String,
+    x: f64,
+    y: f64,
+    size: f64,
+}
+
+fn split_fragment_headings(markdown: &str, groups: &[Vec<Span>], base: f64) -> String {
+    let mut fragments = Vec::new();
+    for row in groups {
+        let Some(first) = row.first() else {
+            continue;
+        };
+        if first.size < base * 1.25 {
+            continue;
+        }
+        let largest = row.iter().map(|s| s.size).fold(0., f64::max);
+        let end = row
+            .iter()
+            .position(|span| span.size < largest * 0.84)
+            .unwrap_or(row.len());
+        let text = join(&row[..end.max(1)]);
+        let key = plain(&text);
+        if key.is_empty()
+            || text.split_whitespace().count() > 3
+            || text.chars().count() > 60
+            || text.ends_with(['.', ';', ',', ':'])
+        {
+            continue;
+        }
+        fragments.push(HeadingFragment {
+            text,
+            key,
+            x: first.x,
+            y: first.y,
+            size: first.size,
+        });
+    }
+    let mut lines: Vec<String> = markdown.split('\n').map(str::to_owned).collect();
+    let mut parts: Vec<Option<(HeadingFragment, String)>> = vec![None; lines.len()];
+    for (index, line) in lines.iter().enumerate() {
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with('#') {
+            continue;
+        }
+        let title = trimmed.trim_start_matches('#').trim_start();
+        let title_key = plain(title);
+        let Some(fragment) = fragments
+            .iter()
+            .filter(|fragment| title_key.starts_with(&fragment.key))
+            .max_by_key(|fragment| fragment.key.len())
+            .cloned()
+        else {
+            continue;
+        };
+        if title_key.len() <= fragment.key.len() {
+            continue;
+        }
+        let mut seen = 0usize;
+        let mut split = None;
+        for (offset, c) in title.char_indices() {
+            if c.is_alphanumeric() {
+                seen += 1;
+            }
+            if seen >= fragment.key.chars().count() {
+                split = Some(title[offset + c.len_utf8()..].trim_start().to_owned());
+                break;
+            }
+        }
+        let Some(rest) = split else {
+            continue;
+        };
+        if rest.split_whitespace().count() < 2 {
+            continue;
+        }
+        parts[index] = Some((fragment, rest));
+    }
+
+    let mut split_indices: Vec<usize> = parts
+        .iter()
+        .enumerate()
+        .filter_map(|(index, part)| part.as_ref().map(|_| index))
+        .collect();
+    split_indices.sort_by(|a, b| {
+        parts[*a]
+            .as_ref()
+            .unwrap()
+            .0
+            .y
+            .partial_cmp(&parts[*b].as_ref().unwrap().0.y)
+            .unwrap_or(std::cmp::Ordering::Equal)
+    });
+    let mut groups_of_parts: Vec<Vec<usize>> = Vec::new();
+    for index in split_indices {
+        let fragment = &parts[index].as_ref().unwrap().0;
+        if let Some(group) = groups_of_parts.last_mut() {
+            let previous = &parts[*group.last().unwrap()].as_ref().unwrap().0;
+            if (fragment.x - previous.x).abs() <= base * 2.
+                && (fragment.size - previous.size).abs() <= previous.size * 0.1
+                && fragment.y - previous.y <= previous.size * 1.6
+            {
+                group.push(index);
+                continue;
+            }
+        }
+        groups_of_parts.push(vec![index]);
+    }
+    let mut replacements: std::collections::BTreeMap<usize, (bool, String, String)> =
+        std::collections::BTreeMap::new();
+    for group in groups_of_parts {
+        if group.len() < 2 {
+            continue;
+        }
+        let combined = group
+            .iter()
+            .map(|index| parts[*index].as_ref().unwrap().0.text.clone())
+            .collect::<Vec<_>>()
+            .join(" ");
+        for (position, index) in group.into_iter().enumerate() {
+            let rest = parts[index].as_ref().unwrap().1.clone();
+            replacements.insert(index, (position == 0, combined.clone(), rest));
+        }
+    }
+    if replacements.is_empty() {
+        return markdown.to_owned();
+    }
+    let mut out = Vec::new();
+    for (index, line) in lines.drain(..).enumerate() {
+        if let Some((first, title, rest)) = replacements.get(&index) {
+            if *first {
+                out.push(format!("# {title}"));
+            }
+            if !rest.is_empty() {
+                out.push(String::new());
+                out.push(rest.clone());
+            }
+        } else {
+            out.push(line);
+        }
+    }
+    out.join("\n")
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let cleaned = sanitize_existing_headings(&add_toc_heading(markdown));
-    let markdown = cleaned.as_str();
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let groups = rows(spans.to_vec(), base);
+    let split = split_fragment_headings(&cleaned, &groups, base);
+    let markdown = split.as_str();
     let mut headings: Vec<(String, String)> = groups
         .iter()
         .filter(|row| heading_level(row, base).is_some())

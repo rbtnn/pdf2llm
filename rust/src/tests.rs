@@ -255,6 +255,26 @@ fn numeric_chart_labels_are_not_headings() {
 }
 
 #[test]
+fn adjacent_large_heading_fragments_merge_without_absorbing_body() {
+    let mut first = span(0, 0, 120, "Executive");
+    first.size = 34.;
+    first.bold = true;
+    let mut second = span(0, 42, 120, "Summary");
+    second.size = 34.;
+    let body = span(220, 42, 200, "the way of doing business");
+    let b2 = span(220, 80, 200, "India suffers from regulatory cholesterol");
+    let b3 = span(220, 100, 200, "legislations and rules");
+    let md = annotate_headings(
+        "# Executive India suffers from\n\nbody\n\n# Summary legislations rules\n\nmore",
+        &[first, second, body, b2, b3],
+    );
+    assert!(md.contains("# Executive Summary"), "{md}");
+    assert!(!md.contains("# Summary"), "{md}");
+    assert!(md.contains("India suffers from"), "{md}");
+    assert!(md.contains("legislations rules"), "{md}");
+}
+
+#[test]
 fn sentence_starter_and_roman_numeral_fragments_are_not_headings() {
     let md = annotate_headings(
         "# This\n\nBody\n\n# III.\n\nMore body\n\n# Summary\n\nDetails",
