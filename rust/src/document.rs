@@ -836,6 +836,43 @@ fn apply_caption_tables(markdown: &str, candidates: &[String]) -> String {
     text
 }
 
+fn apply_above_caption_tables(markdown: &str, tables: &[(String, String)]) -> String {
+    let mut text = markdown.to_owned();
+    for (candidate, caption) in tables {
+        let header = candidate
+            .lines()
+            .next()
+            .map(layout::plain)
+            .unwrap_or_default();
+        if header.is_empty()
+            || md_table_blocks(&text)
+                .iter()
+                .any(|(_, _, _, existing_header)| *existing_header == header)
+        {
+            continue;
+        }
+        let needle: String = layout::plain(caption).chars().take(48).collect();
+        if needle.is_empty() {
+            continue;
+        }
+        let lines: Vec<&str> = text.split('\n').collect();
+        let position = lines
+            .iter()
+            .position(|line| layout::plain(line).contains(&needle));
+        if let Some(position) = position {
+            let mut out: Vec<String> = Vec::new();
+            out.extend(lines[..position].iter().map(|line| (*line).to_owned()));
+            out.push(String::new());
+            out.extend(candidate.lines().map(str::to_owned));
+            out.push(String::new());
+            out.extend(lines[position..].iter().map(|line| (*line).to_owned()));
+            let joined = out.join("\n");
+            text = remove_caption_table_residue(&joined, candidate);
+        }
+    }
+    text
+}
+
 fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
     let lines: Vec<&str> = spatial.lines().collect();
     let mut tables: Vec<(String, Vec<String>)> = Vec::new();
@@ -1216,6 +1253,10 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             let candidates = layout::caption_tables(&p.spans);
             if !candidates.is_empty() {
                 p.markdown = apply_caption_tables(&p.markdown, &candidates);
+            }
+            let above = layout::above_caption_tables(&p.spans);
+            if !above.is_empty() {
+                p.markdown = apply_above_caption_tables(&p.markdown, &above);
             }
         }
         if cfg.tables && cfg.json {

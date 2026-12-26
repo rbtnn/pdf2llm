@@ -250,7 +250,7 @@ fn merge_wrapped_rows(mut rows: Vec<Vec<String>>, ys: Vec<f64>, base: f64) -> Ve
     merged
 }
 
-fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool) -> Option<String> {
+fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool, wide: bool) -> Option<String> {
     if block.len() < 3 {
         return None;
     }
@@ -283,7 +283,7 @@ fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool) -> Option<Str
             anchors.push(x);
         }
     }
-    if anchors.len() < 2 || anchors.len() > 4 {
+    if anchors.len() < 2 || (!wide && anchors.len() > 4) || anchors.len() > 10 {
         return None;
     }
     let n = anchors.len();
@@ -309,7 +309,11 @@ fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool) -> Option<Str
         .iter()
         .filter_map(|r| r.first().map(|s| s.y))
         .collect();
-    let texts = merge_wrapped_rows(texts, row_ys, base);
+    let texts = if n > 4 {
+        texts
+    } else {
+        merge_wrapped_rows(texts, row_ys, base)
+    };
     if n == 2 {
         let first_column_header = texts
             .first()
@@ -425,7 +429,7 @@ fn sparse_header_structure(block: &[&[Span]], base: f64) -> Option<String> {
 fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<String> {
     if let Some(result) = gutter_structure(block, base) {
         if allow_anchored && !result.contains("| --- |") {
-            if let Some(table) = anchored_structure(block, base, false) {
+            if let Some(table) = anchored_structure(block, base, false, false) {
                 if table.contains("| --- |") {
                     return Some(table);
                 }
@@ -434,7 +438,8 @@ fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<Strin
         return Some(result);
     }
     if allow_anchored {
-        anchored_structure(block, base, false).or_else(|| sparse_header_structure(block, base))
+        anchored_structure(block, base, false, false)
+            .or_else(|| sparse_header_structure(block, base))
     } else {
         None
     }
@@ -1345,7 +1350,7 @@ pub fn caption_tables(spans: &[Span]) -> Vec<String> {
             continue;
         }
         let block: Vec<&[Span]> = groups[start..end].iter().map(Vec::as_slice).collect();
-        if let Some(table) = anchored_structure(&block, base, true) {
+        if let Some(table) = anchored_structure(&block, base, true, false) {
             if table.contains("| --- |") {
                 result.push(table);
             }
@@ -1376,7 +1381,7 @@ pub fn caption_tables(spans: &[Span]) -> Vec<String> {
             continue;
         }
         let block: Vec<&[Span]> = groups[start..end].iter().map(Vec::as_slice).collect();
-        let anchored = anchored_structure(&block, base, true);
+        let anchored = anchored_structure(&block, base, true, false);
 
         let mut multi_end = start + 1;
         let mut multi_previous_y = row[0].y;
@@ -1422,6 +1427,66 @@ pub fn caption_tables(spans: &[Span]) -> Vec<String> {
         }
     }
     result.retain(|table| table.lines().filter(|l| l.starts_with("| ")).count() >= 4);
+    result
+}
+
+pub fn above_caption_tables(spans: &[Span]) -> Vec<(String, String)> {
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let groups = rows(spans.to_vec(), base);
+    let mut result = Vec::new();
+    for (ci, caption) in groups.iter().enumerate() {
+        if !is_table_caption(&join(caption)) || ci == 0 {
+            continue;
+        }
+        let mut above_start = ci;
+        let mut above_next_y = caption[0].y;
+        while above_start > 0 {
+            let index = above_start - 1;
+            let row = &groups[index];
+            let text = join(row);
+            let gap = above_next_y - row[0].y;
+            if ci - above_start > 0 && gap > base * 5. {
+                break;
+            }
+            if ci - above_start > 0
+                && split_cells(row, base).len() == 1
+                && text.chars().count() > 60
+            {
+                break;
+            }
+            if is_table_caption(&text)
+                || (ci - above_start > 1 && heading_level(row, base).is_some())
+            {
+                break;
+            }
+            above_start = index;
+            above_next_y = row[0].y;
+            if ci - above_start >= 40 {
+                break;
+            }
+        }
+        if ci - above_start < 2 {
+            continue;
+        }
+        let block: Vec<&[Span]> = groups[above_start..ci].iter().map(Vec::as_slice).collect();
+        if let Some(table) = anchored_structure(&block, base, true, true) {
+            let header_columns = table
+                .lines()
+                .next()
+                .map(|line| {
+                    line.trim()
+                        .trim_matches('|')
+                        .split('|')
+                        .filter(|cell| !cell.trim().is_empty())
+                        .count()
+                })
+                .unwrap_or(0);
+            if table.contains("| --- |") && header_columns >= 5 {
+                result.push((table, join(caption)));
+            }
+        }
+    }
+    result.retain(|(table, _)| table.lines().filter(|l| l.starts_with("| ")).count() >= 4);
     result
 }
 

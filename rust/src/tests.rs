@@ -3,7 +3,8 @@ use super::{
     drawio,
     graph::{Geometry, Node},
     layout::{
-        annotate_headings, caption_tables, merge_wrapped_headings, normalize_text, render, Span,
+        above_caption_tables, annotate_headings, caption_tables, merge_wrapped_headings,
+        normalize_text, render, Span,
     },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
@@ -35,6 +36,32 @@ fn flattened_table_text_is_removed_after_the_rebuilt_table() {
     assert!(cleaned.contains(table));
     assert!(!cleaned.contains("**alphabetical**"));
     assert!(cleaned.contains("Other body"));
+}
+
+#[test]
+fn wide_table_above_its_caption_is_extracted() {
+    let headers = [
+        "Model", "Avg", "ARC", "Hella", "MMLU", "Truth", "Wino", "GSM",
+    ];
+    let values = [
+        ["Cand. 1", "73", "70", "87", "65", "70", "81", "66"],
+        ["Cand. 2", "72", "71", "88", "66", "72", "81", "59"],
+    ];
+    let mut spans = Vec::new();
+    for (i, text) in headers.iter().enumerate() {
+        spans.push(span((i * 60) as u32, 0, 45, text));
+    }
+    for (r, row) in values.iter().enumerate() {
+        for (i, text) in row.iter().enumerate() {
+            spans.push(span((i * 60) as u32, 20 + r as u32 * 20, 45, text));
+        }
+    }
+    spans.push(span(0, 80, 120, "Table 1 Results"));
+    let tables = above_caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(tables[0]
+        .0
+        .contains("| Model | Avg | ARC | Hella | MMLU | Truth | Wino | GSM |"));
 }
 
 #[test]
