@@ -7,8 +7,8 @@ use super::{
     graph::{Geometry, Node},
     layout::{
         above_caption_tables, annotate_headings, caption_tables, column_heading_with_continuations,
-        merge_lowercase_heading_continuations, merge_wrapped_headings, normalize_text,
-        promote_pair_chart_headings, render, vertical_page, Span,
+        demote_page_headers, merge_lowercase_heading_continuations, merge_wrapped_headings,
+        normalize_text, promote_pair_chart_headings, render, vertical_page, Span,
     },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
@@ -912,6 +912,188 @@ fn inline_bold_heading_is_split_from_its_body() {
     heading.bold = true;
     let md = annotate_headings("**Section heading** Body text", &[heading]);
     assert_eq!(md, "# Section heading\n\nBody text");
+}
+
+#[test]
+fn numbered_subheading_is_not_merged_into_preceding_heading() {
+    let mut title = span(0, 0, 180, "Numerical differentiation");
+    title.bold = true;
+    title.size = 24.8;
+    let mut sub = span(0, 30, 100, "3.1 Introduction");
+    sub.bold = true;
+    sub.size = 14.3;
+    let mut body = span(0, 50, 200, "Body text");
+    body.size = 10.;
+    let spans = vec![title, sub, body.clone(), body.clone(), body];
+    let md = annotate_headings(
+        "# Numerical differentiation\n\n**3.1 Introduction**\n\nBody text",
+        &spans,
+    );
+    assert!(
+        md.contains("# Numerical differentiation\n\n# 3.1 Introduction"),
+        "{md}"
+    );
+}
+
+#[test]
+fn body_size_bold_heading_is_found_in_a_mixed_column_row() {
+    let mut left = span(0, 0, 120, "Left column body text");
+    left.size = 10.9;
+    let mut number = span(200, 0, 20, "B.1");
+    number.bold = true;
+    number.size = 10.9;
+    let mut label = span(226, 0, 130, "Large Language Models");
+    label.bold = true;
+    label.size = 10.9;
+    let mut right = span(200, 20, 140, "Following body text");
+    right.size = 10.9;
+    let spans = vec![
+        left.clone(),
+        number,
+        label,
+        right.clone(),
+        left,
+        right,
+    ];
+    let md = annotate_headings(
+        "**B.1 Large Language Models**\n\nFollowing body text",
+        &spans,
+    );
+    assert!(md.starts_with("# B.1 Large Language Models"), "{md}");
+}
+
+#[test]
+fn consecutive_bold_table_labels_are_not_headings() {
+    let mut title = span(0, 0, 200, "Promotional Materials");
+    title.bold = true;
+    title.size = 16.;
+    let mut labels = Vec::new();
+    for (row, text) in ["Messaging", "Events", "Goodies"].iter().enumerate() {
+        let mut label = span(0, (20 + row * 10) as u32, 80, text);
+        label.bold = true;
+        label.size = 9.4;
+        let mut cell = span(300, (20 + row * 10) as u32, 100, "Physical or digital");
+        cell.size = 9.4;
+        labels.push(label);
+        labels.push(cell);
+    }
+    let mut body = span(0, 70, 200, "Get in contact with partners");
+    body.size = 9.4;
+    let spans = vec![
+        title,
+        labels[0].clone(),
+        labels[1].clone(),
+        labels[2].clone(),
+        labels[3].clone(),
+        labels[4].clone(),
+        labels[5].clone(),
+        body,
+    ];
+    let md = annotate_headings(
+        "# Promotional Materials\n\n**Messaging**\n\n**Events**\n\n**Goodies**\n\nGet in contact with partners",
+        &spans,
+    );
+    assert!(!md.contains("# Goodies"), "{md}");
+    assert!(!md.contains("# Events"), "{md}");
+    assert!(!md.contains("# Messaging"), "{md}");
+}
+
+#[test]
+fn dangling_emphasis_continuation_joins_a_capitalized_heading() {
+    let mut first = span(0, 0, 230, "9.5. Adapting to the New Normal: Changing");
+    first.bold = true;
+    first.size = 9.5;
+    let mut second = span(0, 12, 100, "Business Models");
+    second.bold = true;
+    second.size = 9.5;
+    let mut body = span(0, 30, 200, "In all survey phases");
+    body.size = 9.5;
+    let spans = vec![first, second, body.clone(), body];
+    let md = annotate_headings(
+        "**9.5. Adapting to the New Normal: Changing** **Business Models**\n\nIn all survey phases",
+        &spans,
+    );
+    assert!(
+        md.contains("# 9.5. Adapting to the New Normal: Changing Business Models"),
+        "{md}"
+    );
+}
+
+#[test]
+fn subtle_nonbold_heading_is_preserved_between_body_sizes() {
+    let mut title = span(0, 0, 160, "Narratives in Chuj");
+    title.size = 14.;
+    let mut body = span(0, 20, 220, "This collection of six narratives");
+    body.size = 10.5;
+    let mut section = span(0, 60, 180, "Introduction to the Texts");
+    section.size = 12.5;
+    let mut body2 = span(0, 80, 220, "Two of the stories are ultimately");
+    body2.size = 10.5;
+    let spans = vec![
+        title,
+        body.clone(),
+        body.clone(),
+        section,
+        body2.clone(),
+        body2,
+    ];
+    let md = annotate_headings(
+        "# Narratives in Chuj\n\nThis collection of six narratives\n\nIntroduction to the Texts\n\nTwo of the stories are ultimately",
+        &spans,
+    );
+    assert!(md.contains("# Introduction to the Texts"), "{md}");
+}
+
+#[test]
+fn inline_bold_heading_is_split_from_paragraph_text() {
+    let mut heading = span(0, 0, 300, "3.2.6. SDGs Dissemination in Social Media");
+    heading.bold = true;
+    heading.size = 12.;
+    let mut body = span(0, 20, 220, "Information dissemination in the digital era");
+    body.size = 12.;
+    let md = annotate_headings(
+        "Partnerships can be carried out formally. **3.2.6. SDGs Dissemination in Social Media** Information dissemination in the digital era",
+        &[heading, body.clone(), body],
+    );
+    assert!(
+        md.contains("# 3.2.6. SDGs Dissemination in Social Media"),
+        "{md}"
+    );
+    assert!(md.contains("Partnerships can be carried out formally."), "{md}");
+}
+
+#[test]
+fn page_header_is_demoted_only_when_another_heading_remains() {
+    let mut header = span(0, 20, 180, "Jailed for Doing Business");
+    header.bold = true;
+    header.size = 10.;
+    let mut title = span(0, 100, 220, "Executive Summary");
+    title.bold = true;
+    title.size = 30.;
+    let spans = vec![header, title];
+    let md = demote_page_headers(
+        "# Jailed for Doing Business\n\nBody\n\n# Executive Summary",
+        &spans,
+        842.,
+    );
+    assert!(!md.contains("# Jailed for Doing Business"), "{md}");
+    assert!(md.contains("# Executive Summary"), "{md}");
+    let only = demote_page_headers("# Jailed for Doing Business\n\nBody", &spans, 842.);
+    assert!(only.contains("# Jailed for Doing Business"), "{only}");
+}
+
+#[test]
+fn uppercase_table_caption_is_not_a_heading() {
+    let mut caption = span(0, 0, 240, "TABLE 22: COMMERCIAL LAWS WITH MANY CLAUSES");
+    caption.bold = true;
+    caption.size = 13.;
+    let mut body = span(0, 20, 180, "Body text");
+    body.size = 10.;
+    let md = annotate_headings(
+        "# TABLE 22: COMMERCIAL LAWS WITH MANY CLAUSES\n\nBody text",
+        &[caption, body.clone(), body],
+    );
+    assert!(!md.contains("# TABLE 22"), "{md}");
 }
 
 #[test]

@@ -644,10 +644,14 @@ fn numbered_heading(text: &str) -> bool {
 fn labelled_caption(text: &str) -> bool {
     let text =
         text.trim_start_matches(|c: char| matches!(c, '*' | '_' | '`' | '#') || c.is_whitespace());
-    for prefix in ["Table", "Figure", "Fig."] {
-        if let Some(rest) = text.strip_prefix(prefix) {
-            let rest = rest.trim_start();
-            if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+    let lower = text.to_ascii_lowercase();
+    for prefix in ["table", "figure", "fig.", "diagram", "chart"] {
+        if lower.starts_with(prefix) {
+            let rest = text[prefix.len()..].trim_start();
+            let rest = rest.trim_start_matches(':').trim_start();
+            if rest.chars().next().is_some_and(|c| c.is_ascii_digit())
+                || (prefix == "table" && text[prefix.len()..].trim_start().starts_with(':'))
+            {
                 return true;
             }
         }
@@ -716,6 +720,9 @@ fn wrapped_heading(previous: &str, next: &str) -> bool {
         "of" | "and" | "the" | "for" | "to" | "in" | "on" | "with" | "or" | "a" | "an"
     );
     let next_text = next.trim_start_matches('#').trim_start();
+    if numbered_heading(next_text) {
+        return false;
+    }
     if connector && next_text.chars().next().is_some_and(|c| c.is_lowercase()) {
         return true;
     }
@@ -764,8 +771,16 @@ fn continuation_heading_line(heading: &str, next: &str) -> bool {
         || next.starts_with("```")
         || next.starts_with("- ")
         || next.starts_with("* ")
-        || !next.chars().next().is_some_and(|c| c.is_lowercase())
     {
+        return false;
+    }
+    let capitalized_fragment = dangling_emphasis(next)
+        && next.chars().next().is_some_and(|c| c.is_uppercase())
+        && next.trim_matches(|c: char| c == '*' || c == '_').chars().count() <= 60
+        && !next
+            .trim_matches(|c: char| c == '*' || c == '_')
+            .ends_with(['.', '?', '!', ';']);
+    if !next.chars().next().is_some_and(|c| c.is_lowercase()) && !capitalized_fragment {
         return false;
     }
     let heading = heading.trim_end();
@@ -1142,10 +1157,29 @@ fn heading_level(row: &[Span], base: f64) -> Option<u8> {
         return None;
     }
     let numbered = numbered_heading(&text) && size >= base * 1.05;
+    let first_word = text
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphabetic())
+        .to_ascii_lowercase();
+    let title_like = base >= 8.
+        && size >= base * 1.18
+        && text.chars().count() <= 80
+        && text.split_whitespace().count() <= 10
+        && text.chars().any(|c| c.is_lowercase())
+        && text.chars().any(|c| c.is_alphabetic())
+        && !text.contains(['(', ')', ',', ';', ':'])
+        && !matches!(
+            first_word.as_str(),
+            "the" | "a" | "an" | "this" | "these" | "those" | "it" | "they" | "we" | "if"
+        )
+        && !text.chars().next().is_some_and(|c| c.is_ascii_digit())
+        && !text.ends_with(['.', ';', ',', ':', '!', '?']);
     if mono
         || row.len() > 12
         || text.chars().count() > 120
-        || (size < base * 1.25 && !(size >= base * 0.98 && bold) && !numbered)
+        || (size < base * 1.25 && !(size >= base * 0.98 && bold) && !numbered && !title_like)
     {
         return None;
     }
@@ -1582,6 +1616,175 @@ pub fn promote_pair_chart_headings(markdown: &str, spans: &[Span]) -> String {
     out.join("\n")
 }
 
+fn small_bold_heading_run(row: &[Span], base: f64) -> Option<(f64, f64, String, f64)> {
+    let mut indices: Vec<usize> = row
+        .iter()
+        .enumerate()
+        .filter(|(_, span)| {
+            span.bold
+                && !span.mono
+                && !span.text.trim().is_empty()
+                && span.size >= base * 0.65
+                && span.size <= base * 1.12
+        })
+        .map(|(i, _)| i)
+        .collect();
+    if indices.is_empty() {
+        return None;
+    }
+    // Split bold spans into horizontally separated runs; only a single run is
+    // treated as a heading candidate so table headers and columns are skipped.
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for index in indices.drain(..) {
+        if let Some(group) = groups.last_mut() {
+            let previous = &row[*group.last().unwrap()];
+            let current = &row[index];
+            if current.x - previous.right <= base * 0.9
+                && (current.size - previous.size).abs() <= previous.size * 0.12
+            {
+                group.push(index);
+                continue;
+            }
+        }
+        groups.push(vec![index]);
+    }
+    if groups.len() != 1 {
+        return None;
+    }
+    let run = &groups[0];
+    let x0 = row[*run.first().unwrap()].x;
+    let x1 = row[*run.last().unwrap()].right;
+    let size = row[*run.first().unwrap()].size;
+    let text = join(&run.iter().map(|&i| row[i].clone()).collect::<Vec<_>>());
+    if text.trim().is_empty() {
+        return None;
+    }
+    // Reject inline bold lead-ins followed by normal text in the same column.
+    let same_column_nonbold = row.iter().enumerate().any(|(i, span)| {
+        !run.contains(&i)
+            && !span.bold
+            && !span.text.trim().is_empty()
+            && span.right >= x0 - base * 0.8
+            && span.x <= x1 + base * 0.8
+    });
+    if same_column_nonbold {
+        return None;
+    }
+    Some((x0, x1, text, size))
+}
+
+fn small_bold_headings(
+    groups: &[Vec<Span>],
+    base: f64,
+    table_keys: &std::collections::HashSet<String>,
+) -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    let mut i = 0usize;
+    while i < groups.len() {
+        let Some((x0, _x1, first_text, size)) = small_bold_heading_run(&groups[i], base) else {
+            i += 1;
+            continue;
+        };
+        let mut parts = vec![first_text];
+        let mut last_y = groups[i][0].y;
+        let mut j = i + 1;
+        while j < groups.len() {
+            let next_y = groups[j][0].y;
+            if next_y - last_y > size * 1.8 {
+                break;
+            }
+            let Some((next_x0, _next_x1, next_text, next_size)) =
+                small_bold_heading_run(&groups[j], base)
+            else {
+                break;
+            };
+            if (next_x0 - x0).abs() > base * 1.2
+                || (next_size - size).abs() > size * 0.12
+            {
+                break;
+            }
+            parts.push(next_text);
+            last_y = next_y;
+            j += 1;
+        }
+        let title = parts.join(" ");
+        let key = plain(&title);
+        let mut right_clusters = 0usize;
+        let mut last_right = f64::NEG_INFINITY;
+        for span in groups[i]
+            .iter()
+            .filter(|span| !span.bold && !span.text.trim().is_empty() && span.x > _x1 + base)
+            .collect::<Vec<_>>()
+        {
+            if span.x - last_right > base * 1.5 {
+                right_clusters += 1;
+            }
+            last_right = last_right.max(span.right);
+        }
+        let mut saw_body = false;
+        let mut next_bold_label = false;
+        let mut previous_bold_label = false;
+        for previous in groups[..i].iter().rev().take(20) {
+            if let Some((previous_x0, _previous_x1, _previous_text, _previous_size)) =
+                small_bold_heading_run(previous, base)
+            {
+                if (previous_x0 - x0).abs() <= base * 1.2 {
+                    previous_bold_label = true;
+                    break;
+                }
+            }
+            if previous.iter().any(|span| {
+                !span.bold
+                    && !span.text.trim().is_empty()
+                    && (span.x - x0).abs() <= base * 1.2
+            }) {
+                break;
+            }
+        }
+        for next in groups.iter().skip(j).take(20) {
+            if let Some((next_x0, _next_x1, _next_text, _next_size)) =
+                small_bold_heading_run(next, base)
+            {
+                if (next_x0 - x0).abs() <= base * 1.2 {
+                    next_bold_label = true;
+                    break;
+                }
+            }
+            if next.iter().any(|span| {
+                !span.bold
+                    && !span.text.trim().is_empty()
+                    && (span.x - x0).abs() <= base * 1.2
+            }) {
+                saw_body = true;
+                break;
+            }
+        }
+        let valid = title.chars().count() <= 100
+            && title.split_whitespace().count() <= 12
+            && title.chars().filter(|c| c.is_alphabetic()).count() >= 3
+            && title
+                .chars()
+                .find(|c| c.is_alphabetic())
+                .is_some_and(|c| !c.is_lowercase())
+            && !title.contains([',', ';', ':'])
+            && !title.ends_with(['.', '!', '?'])
+            && !labelled_caption(&title)
+            && !toc_entry(&title)
+            && !heading_fragment(&title)
+            && !key.is_empty()
+            && !table_keys.contains(&key)
+            && right_clusters < 2
+            && saw_body
+            && !next_bold_label
+            && !previous_bold_label;
+        if valid && !out.iter().any(|(k, _): &(String, String)| *k == key) {
+            out.push((key, title));
+        }
+        i = j.max(i + 1);
+    }
+    out
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let cleaned = sanitize_existing_headings(&add_toc_heading(markdown));
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
@@ -1628,6 +1831,18 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
             {
                 headings.push((key, title));
             }
+        }
+    }
+    let table_keys: std::collections::HashSet<String> = markdown
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|') && !line.contains("---"))
+        .flat_map(|line| line.trim().trim_matches('|').split('|'))
+        .map(|cell| plain(&cell.trim().replace("\\|", "|")))
+        .filter(|key| !key.is_empty())
+        .collect();
+    for (key, title) in small_bold_headings(&groups, base, &table_keys) {
+        if !headings.iter().any(|(k, _)| *k == key) {
+            headings.push((key, title));
         }
     }
     let small_suspects: std::collections::HashSet<String> = groups
@@ -1946,9 +2161,37 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                             (key.clone(), format!("# {title}\n\n{rest}"))
                         })
                     });
+                let inline = headings
+                    .iter()
+                    .filter(|(key, title)| {
+                        trimmed.find(&format!("**{title}**")).is_some_and(|pos| {
+                            pos > 0
+                                && trimmed[..pos].trim_end().chars().last().is_some_and(|c| {
+                                    c.is_ascii_digit() || matches!(c, '.' | '!' | '?' | ':' | ';')
+                                })
+                                && !trimmed[pos + title.len() + 4..].trim().is_empty()
+                        })
+                    })
+                    .max_by_key(|(_, title)| title.len())
+                    .and_then(|(key, title)| {
+                        let marker = format!("**{title}**");
+                        let pos = trimmed.find(&marker)?;
+                        if pos == 0 {
+                            return None;
+                        }
+                        let prefix = trimmed[..pos].trim_end();
+                        let suffix = trimmed[pos + marker.len()..].trim_start();
+                        Some((
+                            key.clone(),
+                            format!("{prefix}\n\n# {title}\n\n{suffix}"),
+                        ))
+                    });
                 match split {
                     Some((key, rendered)) if take_heading(&key) => rendered,
-                    _ => line.to_owned(),
+                    _ => match inline {
+                        Some((key, rendered)) if take_heading(&key) => rendered,
+                        _ => line.to_owned(),
+                    },
                 }
             } else {
                 line.to_owned()
@@ -1959,6 +2202,50 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     sanitize_existing_headings(&merge_wrapped_headings(
         merge_lowercase_heading_continuations(lines),
     ))
+}
+
+pub fn demote_page_headers(markdown: &str, spans: &[Span], height: f64) -> String {
+    if spans.is_empty() || height <= 0. {
+        return markdown.to_owned();
+    }
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let groups = rows(spans.to_vec(), base);
+    let mut headers = std::collections::HashSet::new();
+    for row in &groups {
+        let y = row.first().map(|s| s.y).unwrap_or(f64::INFINITY);
+        let size = row_size(row);
+        if y < height * 0.06 && size <= base * 1.3 {
+            headers.insert(plain(&join(row)));
+        }
+    }
+    if headers.is_empty() {
+        return markdown.to_owned();
+    }
+    let total_headings = markdown
+        .lines()
+        .filter(|line| line.trim_start().starts_with('#'))
+        .count();
+    let mut demoted = 0usize;
+    let rendered: Vec<String> = markdown
+        .split('\n')
+        .map(|line| {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with('#') {
+                return line.to_owned();
+            }
+            let title = trimmed.trim_start_matches('#').trim_start();
+            if headers.contains(&plain(title)) {
+                demoted += 1;
+                title.to_owned()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect();
+    if total_headings > 0 && demoted >= total_headings {
+        return markdown.to_owned();
+    }
+    rendered.join("\n")
 }
 
 /// Extract spatial tables directly after table captions. The caller compares

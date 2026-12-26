@@ -1591,6 +1591,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                 .replace("\\_", "_");
             p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
             p.markdown = layout::promote_pair_chart_headings(&p.markdown, &p.spans);
+            p.markdown = layout::demote_page_headers(&p.markdown, &p.spans, height);
             p.markdown = merge_wrapped_md_tables(&p.markdown);
             if cfg.tables {
                 let candidates = layout::caption_tables(&p.spans);
