@@ -1,19 +1,19 @@
 {
   "dev": {
     "split": "dev",
-    "documents": 630,
-    "overall": 0.986836358008649,
-    "nid": 0.9636836772005503,
-    "table_cell_f1": 0.9968253968253968,
+    "documents": 750,
+    "overall": 0.9864920661615302,
+    "nid": 0.9694155924239842,
+    "table_cell_f1": 0.9973333333333333,
     "table_detection_precision": 1.0,
     "table_detection_recall": 0.9944444444444445,
     "table_detection_f1": 0.9972144846796658,
     "table_shape_accuracy": 1.0,
-    "table_span_accuracy": 0.9968253968253968,
+    "table_span_accuracy": 0.9973333333333333,
     "heading_precision": 1.0,
-    "heading_recall": 1.0,
-    "heading_f1": 1.0,
-    "heading_level_accuracy": 1.0,
+    "heading_recall": 0.9555555555555556,
+    "heading_f1": 0.9772727272727273,
+    "heading_level_accuracy": 0.7674418604651163,
     "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
@@ -35,6 +35,20 @@
         "documents": 60,
         "overall": 0.9914260354675398,
         "nid": 0.9742781064026192,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "hard_headings": {
+        "documents": 60,
+        "overall": 0.9693690679283122,
+        "nid": 0.9990162946940274,
+        "table_cell_f1": 1.0,
+        "heading_f1": 0.9090909090909091
+      },
+      "hard_negative_heading": {
+        "documents": 60,
+        "overall": 1.0,
+        "nid": 1.0,
         "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
@@ -91,9 +105,9 @@
   },
   "validation": {
     "split": "validation",
-    "documents": 210,
-    "overall": 0.9925848603997011,
-    "nid": 0.9777545811991031,
+    "documents": 250,
+    "overall": 0.9913209093011023,
+    "nid": 0.9812354551760339,
     "table_cell_f1": 1.0,
     "table_detection_precision": 1.0,
     "table_detection_recall": 1.0,
@@ -101,9 +115,9 @@
     "table_shape_accuracy": 1.0,
     "table_span_accuracy": 1.0,
     "heading_precision": 1.0,
-    "heading_recall": 1.0,
-    "heading_f1": 1.0,
-    "heading_level_accuracy": 1.0,
+    "heading_recall": 0.9568965517241379,
+    "heading_f1": 0.9779735682819383,
+    "heading_level_accuracy": 0.7747747747747747,
     "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
@@ -125,6 +139,20 @@
         "documents": 20,
         "overall": 0.9925961064592521,
         "nid": 0.9777883193777562,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "hard_headings": {
+        "documents": 20,
+        "overall": 0.9693703320669173,
+        "nid": 0.9990200871098427,
+        "table_cell_f1": 1.0,
+        "heading_f1": 0.909090909090909
+      },
+      "hard_negative_heading": {
+        "documents": 20,
+        "overall": 1.0,
+        "nid": 1.0,
         "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
@@ -181,19 +209,19 @@
   },
   "holdout": {
     "split": "holdout",
-    "documents": 210,
-    "overall": 0.9854033866783815,
-    "nid": 0.9657339695589537,
-    "table_cell_f1": 0.9904761904761905,
+    "documents": 250,
+    "overall": 0.9852885479485365,
+    "nid": 0.9711383711183366,
+    "table_cell_f1": 0.992,
     "table_detection_precision": 1.0,
     "table_detection_recall": 0.9833333333333333,
     "table_detection_f1": 0.9915966386554621,
     "table_shape_accuracy": 1.0,
-    "table_span_accuracy": 0.9904761904761905,
+    "table_span_accuracy": 0.992,
     "heading_precision": 1.0,
-    "heading_recall": 1.0,
-    "heading_f1": 1.0,
-    "heading_level_accuracy": 1.0,
+    "heading_recall": 0.956140350877193,
+    "heading_f1": 0.9775784753363228,
+    "heading_level_accuracy": 0.7706422018348624,
     "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
@@ -215,6 +243,20 @@
         "documents": 20,
         "overall": 0.9922278915817406,
         "nid": 0.9766836747452221,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "hard_headings": {
+        "documents": 20,
+        "overall": 0.9693712892337002,
+        "nid": 0.9990229586101916,
+        "table_cell_f1": 1.0,
+        "heading_f1": 0.909090909090909
+      },
+      "hard_negative_heading": {
+        "documents": 20,
+        "overall": 1.0,
+        "nid": 1.0,
         "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },

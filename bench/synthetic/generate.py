@@ -32,6 +32,8 @@ COUNTS = {
     "japanese": 100,
     "negative_table": 100,
     "negative_heading": 100,
+    "hard_headings": 100,
+    "hard_negative_heading": 100,
 }
 TABLE_CATEGORIES = {
     "ruled_table",
@@ -310,6 +312,97 @@ def make_japanese_story(styles_, idx: int):
     }
 
 
+def make_hard_heading_story(styles_, idx: int):
+    base = styles_["body"]
+    same_bold = ParagraphStyle(
+        "HardSameBold", parent=base, fontName="Helvetica-Bold", fontSize=10, leading=13
+    )
+    slight = ParagraphStyle(
+        "HardSlight", parent=base, fontName="Helvetica", fontSize=11, leading=14
+    )
+    small_caps = ParagraphStyle(
+        "HardCaps", parent=base, fontName="Helvetica", fontSize=11, leading=14
+    )
+    title = f"Field Guide {idx}"
+    story = [para(title, base)]
+    headings = [{"level": 1, "text": title}]
+    blocks = [title]
+
+    h2 = f"1. Scope and purpose {idx}"
+    story.append(para(h2, same_bold))
+    headings.append({"level": 2, "text": h2})
+    blocks.append(h2)
+    body = f"The scope covers {12 + idx} records and {3 + idx % 5} review stages."
+    story.append(para(body, base))
+    blocks.append(body)
+
+    h3 = f"2. Review findings {idx}"
+    story.append(para(h3, slight))
+    headings.append({"level": 2, "text": h3})
+    blocks.append(h3)
+    body = f"Review finding {idx} identifies {7 + idx % 9} open questions for follow-up."
+    story.append(para(body, base))
+    blocks.append(body)
+
+    caps = f"3. OPERATIONAL CHANGES {idx}"
+    story.append(para(caps, small_caps))
+    headings.append({"level": 2, "text": caps})
+    blocks.append(caps)
+    body = f"Operational note {idx} records a threshold of {0.25 + (idx % 7) / 100:.2f}."
+    story.append(para(body, base))
+    blocks.append(body)
+
+    inline = f"<b>4. Follow-up actions {idx}</b> The team recorded {21 + idx} actions for {5 + idx % 4} owners."
+    story.append(Paragraph(inline, base))
+    headings.append({"level": 2, "text": f"4. Follow-up actions {idx}"})
+    blocks.append(f"4. Follow-up actions {idx}")
+    blocks.append(f"The team recorded {21 + idx} actions for {5 + idx % 4} owners.")
+
+    wrapped = f"5. Longer heading for document {idx}"
+    story.append(Paragraph(f"<b>{wrapped}<br/>with a continuation line</b>", same_bold))
+    headings.append({"level": 2, "text": f"{wrapped} with a continuation line"})
+    blocks.append(f"{wrapped} with a continuation line")
+
+    note = f"<b>Important note {idx}</b>: this inline label must stay in the body. Figure {idx} shows {4 + idx % 3} items."
+    story.append(Paragraph(note, base))
+    blocks.append(f"Important note {idx}: this inline label must stay in the body. Figure {idx} shows {4 + idx % 3} items.")
+    story.append(para(f"Figure {idx}. A caption with {2 + idx % 4} labels is not a heading.", base))
+    blocks.append(f"Figure {idx}. A caption with {2 + idx % 4} labels is not a heading.")
+
+    return story, {
+        "kind": "headings",
+        "category": "hard_headings",
+        "tables": [],
+        "headings": headings,
+        "blocks": blocks,
+    }
+
+
+def make_hard_negative_heading_story(styles_, idx: int):
+    title = f"Dense label page {idx}"
+    story = [para(title, styles_["title"])]
+    headings = [{"level": 1, "text": title}]
+    blocks = [title]
+    for i in range(10):
+        label = f"Service label {i + 1}"
+        story.append(para(label, styles_["body"]) if False else Paragraph(
+            f"<b>{label}</b>", styles_["body"]
+        ))
+        body = f"Value {idx * 10 + i + 1} belongs to the label and is ordinary body text."
+        story.append(para(body, styles_["body"]))
+        blocks.append(label)
+        blocks.append(body)
+    story.append(para(f"Table {idx}. A compact summary caption, not a heading.", styles_["body"]))
+    blocks.append(f"Table {idx}. A compact summary caption, not a heading.")
+    return story, {
+        "kind": "negative_heading",
+        "category": "hard_negative_heading",
+        "tables": [],
+        "headings": headings,
+        "blocks": blocks,
+    }
+
+
 def make_column_pdf(path: Path, idx: int, jp: bool):
     rng = random.Random(4242 + idx)
     c = canvas.Canvas(str(path), pagesize=A4)
@@ -414,6 +507,10 @@ def main() -> None:
                 meta = build_platypus(args.out, split, doc_id, lambda s, i=idx: make_negative_heading(s, i), jp=False)
             elif category == "japanese":
                 meta = build_platypus(args.out, split, doc_id, lambda s, i=idx: make_japanese_story(s, i), jp=True)
+            elif category == "hard_headings":
+                meta = build_platypus(args.out, split, doc_id, lambda s, i=idx: make_hard_heading_story(s, i), jp=False)
+            elif category == "hard_negative_heading":
+                meta = build_platypus(args.out, split, doc_id, lambda s, i=idx: make_hard_negative_heading_story(s, i), jp=False)
             else:
                 meta = build_platypus(
                     args.out, split, doc_id,

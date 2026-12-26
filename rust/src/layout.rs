@@ -588,7 +588,65 @@ fn wrapped_heading(previous: &str, next: &str) -> bool {
     }
     false
 }
+fn continuation_heading_line(heading: &str, next: &str) -> bool {
+    if !heading.starts_with('#') {
+        return false;
+    }
+    let next = next.trim();
+    if next.is_empty()
+        || next.starts_with('#')
+        || next.starts_with('|')
+        || next.starts_with("```")
+        || next.starts_with("- ")
+        || next.starts_with("* ")
+        || !next.chars().next().is_some_and(|c| c.is_lowercase())
+    {
+        return false;
+    }
+    let heading = heading.trim_end();
+    if heading.ends_with(['.', '?', '!', ':', ';']) {
+        return false;
+    }
+    heading.chars().count() + next.chars().count() <= 160
+}
+
+fn dangling_emphasis(line: &str) -> bool {
+    let text = line.trim_end();
+    (text.ends_with("**") && text.matches("**").count() % 2 == 1)
+        || (text.ends_with('*') && !text.ends_with("**") && text.matches('*').count() % 2 == 1)
+}
+
+fn join_immediate_heading_continuations(lines: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        let mut j = i + 1;
+        while j < lines.len() && lines[j].trim().is_empty() {
+            j += 1;
+        }
+        let next = lines.get(j).map(String::as_str).unwrap_or("");
+        if j < lines.len() && dangling_emphasis(next) && continuation_heading_line(&lines[i], next)
+        {
+            let mut line = lines[i].trim_end().to_owned();
+            let continuation = next
+                .trim()
+                .trim_end_matches('*')
+                .trim_end_matches('_')
+                .trim();
+            line.push(' ');
+            line.push_str(continuation);
+            out.push(line);
+            i = j + 1;
+        } else {
+            out.push(lines[i].clone());
+            i += 1;
+        }
+    }
+    out
+}
+
 pub(crate) fn merge_wrapped_headings(lines: Vec<String>) -> String {
+    let lines = join_immediate_heading_continuations(lines);
     let mut out: Vec<String> = Vec::new();
     for line in lines {
         if line.starts_with('#') {
@@ -765,6 +823,22 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         }
         append_heading_run(&mut headings, &run, nonbold_size, base);
     }
+    for row in &groups {
+        let mut end = 0;
+        while end < row.len() && row[end].bold && row[end].size >= base * 0.98 {
+            end += 1;
+        }
+        if end > 0 && end < row.len() {
+            let title = join(&row[..end]);
+            let key = plain(&title);
+            if numbered_heading(&title)
+                && title.chars().count() <= 120
+                && !headings.iter().any(|(k, _)| *k == key)
+            {
+                headings.push((key, title));
+            }
+        }
+    }
     let small_suspects: std::collections::HashSet<String> = groups
         .iter()
         .filter(|row| {
@@ -874,6 +948,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 line.to_owned()
             }
         })
+        .flat_map(|rendered| rendered.split('\n').map(str::to_owned).collect::<Vec<_>>())
         .collect::<Vec<_>>();
     merge_wrapped_headings(lines)
 }

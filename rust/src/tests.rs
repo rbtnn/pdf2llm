@@ -42,6 +42,15 @@ fn wrapped_heading_lines_join_across_blank_lines() {
         joined,
         "# Upstage aims to enrich your business by providing Easy-to-Apply AI solutions"
     );
+    let closed_emphasis = merge_wrapped_headings(vec![
+        "# 5. Longer heading for document 0".into(),
+        "".into(),
+        "with a continuation line**".into(),
+    ]);
+    assert_eq!(
+        closed_emphasis,
+        "# 5. Longer heading for document 0 with a continuation line"
+    );
     let separate = merge_wrapped_headings(vec![
         "## Our Purpose".into(),
         "".into(),

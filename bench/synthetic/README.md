@@ -25,10 +25,11 @@ python3 -m venv /tmp/p2l-synth
   --out /tmp/p2l-synthetic-result.json
 ```
 
-The generator creates 1,050 deterministic one-page PDFs split into 630 dev,
-210 validation and 210 holdout documents. Categories cover ruled, borderless,
-empty-cell, multiline-cell and spanning-cell tables; headings; two-column
-articles; Japanese documents; table-like prose; and heading-like prose. The
+The generator creates 1,250 deterministic one-page PDFs split into 750 dev,
+250 validation and 250 holdout documents. Categories cover ruled, borderless,
+empty-cell, multiline-cell and spanning-cell tables; ordinary and hard headings;
+two-column articles; Japanese documents; table-like prose; heading-like prose;
+and dense-label negatives. The
 truth JSON stores expected table cells/spans, headings, reading-order blocks
 and numbers.
 
@@ -44,9 +45,9 @@ reproducible metrics; they are not the official `opendataloader-bench` scores.
 
 | Split | Documents | Overall | NID | Table cell F1 | Heading F1 |
 |---|---:|---:|---:|---:|---:|
-| dev | 630 | 0.9868 | 0.9637 | 0.9968 | 1.0000 |
-| validation | 210 | 0.9926 | 0.9778 | 1.0000 | 1.0000 |
-| holdout | 210 | 0.9854 | 0.9657 | 0.9905 | 1.0000 |
+| dev | 750 | 0.9865 | 0.9694 | 0.9973 | 0.9773 |
+| validation | 250 | 0.9913 | 0.9812 | 1.0000 | 0.9780 |
+| holdout | 250 | 0.9853 | 0.9711 | 0.9920 | 0.9776 |
 
 The corpus is intentionally kept out of git because it contains generated PDFs
 and truth data. The generator and evaluator are committed so the measurement
