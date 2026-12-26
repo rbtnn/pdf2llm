@@ -3,8 +3,9 @@ use super::{
     drawio,
     graph::{Geometry, Node},
     layout::{
-        above_caption_tables, annotate_headings, caption_tables, merge_wrapped_headings,
-        normalize_text, render, Span,
+        above_caption_tables, annotate_headings, caption_tables,
+        merge_lowercase_heading_continuations, merge_wrapped_headings, normalize_text, render,
+        Span,
     },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
@@ -298,6 +299,25 @@ fn lowercase_sentence_fragments_are_not_headings() {
     );
     assert!(!md.contains("# continuing"), "{md}");
     assert!(md.contains("# Real heading"), "{md}");
+}
+
+#[test]
+fn lowercase_heading_continuation_after_connector_joins() {
+    let lines = vec![
+        "# Recommendation pack shows performance of".to_owned(),
+        String::new(),
+        "competing models even when using commercial data".to_owned(),
+        String::new(),
+        "Body".to_owned(),
+    ];
+    let joined = merge_lowercase_heading_continuations(lines).join("\n");
+    assert!(
+        joined.contains(
+            "# Recommendation pack shows performance of competing models even when using commercial data"
+        ),
+        "{joined}"
+    );
+    assert!(joined.contains("Body"), "{joined}");
 }
 
 #[test]

@@ -725,6 +725,44 @@ pub(crate) fn merge_wrapped_headings(lines: Vec<String>) -> String {
     }
     out.join("\n")
 }
+pub(crate) fn merge_lowercase_heading_continuations(lines: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for line in lines {
+        if !line.starts_with('#')
+            && !line.trim().is_empty()
+            && line
+                .trim_start()
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_lowercase())
+        {
+            if let Some(index) = out.iter().rposition(|s| !s.trim().is_empty()) {
+                let tail = out[index]
+                    .trim_start_matches('#')
+                    .split_whitespace()
+                    .last()
+                    .unwrap_or("")
+                    .trim_matches(|c: char| !c.is_alphabetic());
+                let connector = matches!(
+                    tail,
+                    "of" | "and" | "the" | "for" | "to" | "in" | "on" | "with" | "or" | "a" | "an"
+                );
+                if out[index].starts_with('#')
+                    && connector
+                    && out[index + 1..].iter().all(|s| s.trim().is_empty())
+                {
+                    out.truncate(index + 1);
+                    out[index].push(' ');
+                    out[index].push_str(line.trim());
+                    continue;
+                }
+            }
+        }
+        out.push(line);
+    }
+    out
+}
+
 fn column_heading_row(row: &[Span], base: f64) -> Option<Vec<String>> {
     if row.len() != 3
         || row.iter().any(|s| s.bold || s.mono)
@@ -1468,7 +1506,9 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         })
         .flat_map(|rendered| rendered.split('\n').map(str::to_owned).collect::<Vec<_>>())
         .collect::<Vec<_>>();
-    sanitize_existing_headings(&merge_wrapped_headings(lines))
+    sanitize_existing_headings(&merge_wrapped_headings(
+        merge_lowercase_heading_continuations(lines),
+    ))
 }
 
 /// Extract spatial tables directly after table captions. The caller compares
