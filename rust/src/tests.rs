@@ -60,6 +60,17 @@ fn wrapped_heading_lines_join_across_blank_lines() {
 }
 
 #[test]
+fn table_of_contents_entries_with_page_numbers_are_demoted() {
+    let md = annotate_headings(
+        "# Table of Contents\n\n# MENDELIAN GENETICS . 80\n\n# Real Heading",
+        &[],
+    );
+    assert!(md.contains("# Table of Contents"));
+    assert!(!md.contains("# MENDELIAN GENETICS"), "{md}");
+    assert!(md.contains("# Real Heading"));
+}
+
+#[test]
 fn table_of_contents_title_becomes_a_heading_without_candidates() {
     let md = annotate_headings(
         "MOHAVE COMMUNITY COLLEGE BIO181 **Table of Contents**\n\nEntry .... 3",

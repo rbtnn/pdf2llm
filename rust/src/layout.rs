@@ -769,7 +769,22 @@ fn lift_table_title(markdown: &str, headings: &[(String, String)]) -> String {
     out.join("\n")
 }
 
+fn trailing_page_number(text: &str) -> bool {
+    let text = text.trim_end();
+    let digits = text
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    if !(1..=4).contains(&digits) || digits == text.len() {
+        return false;
+    }
+    let before = text[..text.len() - digits].trim_end();
+    before.ends_with('.') || before.ends_with('…')
+}
+
 fn sanitize_existing_headings(markdown: &str) -> String {
+    let mut in_toc = false;
     markdown
         .split('\n')
         .map(|line| {
@@ -778,11 +793,19 @@ fn sanitize_existing_headings(markdown: &str) -> String {
                 return line.to_owned();
             }
             let title = trimmed.trim_start_matches('#').trim_start();
+            if plain(title) == plain("Table of Contents") {
+                in_toc = true;
+                return line.to_owned();
+            }
             let page_number = !title.is_empty()
                 && title
                     .chars()
                     .all(|c| c.is_ascii_digit() || c.is_whitespace());
-            if labelled_caption(title) || toc_entry(title) || page_number {
+            if labelled_caption(title)
+                || toc_entry(title)
+                || page_number
+                || (in_toc && trailing_page_number(title))
+            {
                 title.to_owned()
             } else {
                 line.to_owned()
@@ -811,7 +834,7 @@ fn add_toc_heading(markdown: &str) -> String {
 }
 
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
-    let cleaned = add_toc_heading(&sanitize_existing_headings(markdown));
+    let cleaned = sanitize_existing_headings(&add_toc_heading(markdown));
     let markdown = cleaned.as_str();
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let groups = rows(spans.to_vec(), base);
