@@ -119,6 +119,41 @@ def expected_tables(doc: dict) -> list[list[list[dict]]]:
     return out
 
 
+def normalized_document(doc: dict) -> dict:
+    """Flatten the per-page truth schema used by multi-page synthetic PDFs."""
+    pages = doc.get("pages")
+    if not pages:
+        return doc
+    merged = {key: value for key, value in doc.items() if key not in {"pages", "expected_text"}}
+    tables = []
+    headings = []
+    blocks = []
+    page_texts = []
+    for page in pages:
+        tables.extend(page.get("tables") or [])
+        headings.extend(page.get("headings") or [])
+        page_blocks = page.get("blocks") or []
+        blocks.extend(page_blocks)
+        page_texts.append(page.get("expected_text") or "\n".join(page_blocks))
+    merged["tables"] = tables
+    merged["headings"] = headings
+    merged["blocks"] = blocks
+    merged["expected_text"] = "\n\n".join(text for text in page_texts if text)
+    return merged
+
+
+def merged_prediction(pages: list[dict]) -> dict:
+    markdown = "\n\n".join(page.get("markdown", "") for page in pages if page)
+    tables = []
+    for page in pages:
+        tables.extend(page.get("tables") or [])
+    return {"markdown": markdown, "tables": tables}
+
+
+def evaluate_document(doc: dict, pages: list[dict]) -> dict:
+    return evaluate_doc(normalized_document(doc), merged_prediction(pages))
+
+
 def cell_multiset(rows: list[list[dict]]) -> collections.Counter:
     return collections.Counter(norm_key(c.get("text", "")) for row in rows for c in row if norm_key(c.get("text", "")))
 
@@ -291,8 +326,7 @@ def evaluate_split(cli: Path, data: Path, split: str, work: Path) -> dict:
             missing += 1
             continue
         pages = json.loads(path.read_text()).get("pages") or []
-        page = pages[0] if pages else {}
-        row = evaluate_doc(doc, page)
+        row = evaluate_document(doc, pages if pages else [{}])
         row["id"] = doc_id
         row["category"] = doc.get("category", "")
         rows.append(row)
