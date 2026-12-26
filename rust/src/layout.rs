@@ -1013,17 +1013,20 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 {
                     return format!("# {}", unstyled(trimmed));
                 }
-                if let Some((_, title)) = headings.iter().find(|(key, _)| *key == plain(line)) {
+                if let Some((_, title)) = headings.iter().find(|(key, _)| {
+                    *key == plain(line) && (!suppress_small || large_heading_keys.contains(key))
+                }) {
                     return format!("# {title}");
                 }
                 let split = headings
                     .iter()
-                    .filter(|(_, title)| {
-                        trimmed.find(title).is_some_and(|pos| {
-                            trimmed[..pos]
-                                .chars()
-                                .all(|c| c.is_whitespace() || matches!(c, '*' | '_' | '`'))
-                        })
+                    .filter(|(key, title)| {
+                        (!suppress_small || large_heading_keys.contains(key))
+                            && trimmed.find(title).is_some_and(|pos| {
+                                trimmed[..pos]
+                                    .chars()
+                                    .all(|c| c.is_whitespace() || matches!(c, '*' | '_' | '`'))
+                            })
                     })
                     .max_by_key(|(_, title)| title.len())
                     .and_then(|(_, title)| {
