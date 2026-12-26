@@ -850,9 +850,19 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let has_large_heading = groups
         .iter()
         .any(|row| heading_level(row, base).is_some() && row_size(row) >= base * 1.5);
+    let max_heading_size = groups
+        .iter()
+        .filter(|row| heading_level(row, base).is_some())
+        .map(|row| row_size(row))
+        .fold(0., f64::max);
+    let dense_demote: std::collections::HashSet<String> = groups
+        .iter()
+        .filter(|row| heading_level(row, base).is_some() && row_size(row) < max_heading_size * 0.8)
+        .map(|row| plain(&join(row)))
+        .collect();
     let suppress_small = has_large_heading && small_suspects.len() >= 8;
     if suppress_small {
-        headings.retain(|(key, _)| !small_suspects.contains(key));
+        headings.retain(|(key, _)| !dense_demote.contains(key));
     }
     for row in &groups {
         let mut end = 0;
@@ -939,7 +949,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 if labelled_caption(title)
                     || toc_entry(title)
                     || page_number
-                    || (suppress_small && small_suspects.contains(&plain(title)))
+                    || (suppress_small && dense_demote.contains(&plain(title)))
                 {
                     title.to_owned()
                 } else {
