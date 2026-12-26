@@ -250,7 +250,7 @@ fn merge_wrapped_rows(mut rows: Vec<Vec<String>>, ys: Vec<f64>, base: f64) -> Ve
     merged
 }
 
-fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
+fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool) -> Option<String> {
     if block.len() < 3 {
         return None;
     }
@@ -331,10 +331,10 @@ fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
         .iter()
         .filter(|s| s.split_whitespace().count() <= 3)
         .count();
-    if n != 2 && short * 2 < all.len() {
+    if !relaxed && n != 2 && short * 2 < all.len() {
         return None;
     }
-    let mut prose = n != 2 && block.len() >= 4 && n <= 3;
+    let mut prose = !relaxed && n != 2 && block.len() >= 4 && n <= 3;
     for c in 0..n {
         let cells: Vec<&str> = texts
             .iter()
@@ -425,7 +425,7 @@ fn sparse_header_structure(block: &[&[Span]], base: f64) -> Option<String> {
 fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<String> {
     if let Some(result) = gutter_structure(block, base) {
         if allow_anchored && !result.contains("| --- |") {
-            if let Some(table) = anchored_structure(block, base) {
+            if let Some(table) = anchored_structure(block, base, false) {
                 if table.contains("| --- |") {
                     return Some(table);
                 }
@@ -434,7 +434,7 @@ fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<Strin
         return Some(result);
     }
     if allow_anchored {
-        anchored_structure(block, base).or_else(|| sparse_header_structure(block, base))
+        anchored_structure(block, base, false).or_else(|| sparse_header_structure(block, base))
     } else {
         None
     }
@@ -1099,6 +1099,55 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         .flat_map(|rendered| rendered.split('\n').map(str::to_owned).collect::<Vec<_>>())
         .collect::<Vec<_>>();
     sanitize_existing_headings(&merge_wrapped_headings(lines))
+}
+
+/// Extract spatial tables directly after table captions. The caller compares
+/// these candidates against existing Markdown tables before accepting one.
+pub fn caption_tables(spans: &[Span]) -> Vec<String> {
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let groups = rows(spans.to_vec(), base);
+    let mut result = Vec::new();
+    for (ci, caption) in groups.iter().enumerate() {
+        if !is_table_caption(&join(caption)) {
+            continue;
+        }
+        let start = ci + 1;
+        if start >= groups.len() {
+            continue;
+        }
+        let first_gap = groups[start][0].y - caption[0].y;
+        if first_gap > base * 8. {
+            continue;
+        }
+        let mut end = start;
+        let mut previous_y = groups[start][0].y;
+        while end < groups.len() {
+            let text = join(&groups[end]);
+            let gap = groups[end][0].y - previous_y;
+            if end > start && gap > base * 5. {
+                break;
+            }
+            if end > start && groups[end].len() == 1 && text.chars().count() > 60 {
+                break;
+            }
+            previous_y = groups[end][0].y;
+            end += 1;
+            if end - start >= 40 {
+                break;
+            }
+        }
+        if end - start < 2 {
+            continue;
+        }
+        let block: Vec<&[Span]> = groups[start..end].iter().map(Vec::as_slice).collect();
+        if let Some(table) = anchored_structure(&block, base, true) {
+            if table.contains("| --- |") {
+                result.push(table);
+            }
+        }
+    }
+    result.retain(|table| table.lines().filter(|l| l.starts_with("| ")).count() >= 4);
+    result
 }
 
 pub fn render(spans: Row) -> String {

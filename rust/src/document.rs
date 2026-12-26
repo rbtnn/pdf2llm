@@ -672,6 +672,130 @@ fn segmented_by_keys(key: &str, keys: &[String]) -> bool {
     best[text.len()] != u8::MAX && best[text.len()] >= 2
 }
 
+fn md_table_blocks(markdown: &str) -> Vec<(usize, usize, Vec<String>, String)> {
+    let lines: Vec<&str> = markdown.split('\n').collect();
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        if lines[i].trim_start().starts_with('|') && lines[i + 1].contains("---") {
+            let start = i;
+            i += 2;
+            let mut cells = Vec::new();
+            for line in &lines[start..start + 1] {
+                cells.extend(line.trim().trim_matches('|').split('|').map(layout::plain));
+            }
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                cells.extend(
+                    lines[i]
+                        .trim()
+                        .trim_matches('|')
+                        .split('|')
+                        .map(layout::plain),
+                );
+                i += 1;
+            }
+            out.push((
+                start,
+                i,
+                cells.into_iter().filter(|s| !s.is_empty()).collect(),
+                layout::plain(lines[start]),
+            ));
+        } else {
+            i += 1;
+        }
+    }
+    out
+}
+
+fn md_candidate_cells(table: &str) -> Vec<String> {
+    table
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|') && !line.contains("---"))
+        .flat_map(|line| line.trim().trim_matches('|').split('|').map(layout::plain))
+        .filter(|s| !s.is_empty())
+        .collect()
+}
+
+fn md_candidate_keys(table: &str) -> Vec<String> {
+    let mut keys = Vec::new();
+    for line in table
+        .lines()
+        .filter(|line| line.trim_start().starts_with('|') && !line.contains("---"))
+    {
+        let mut row = String::new();
+        for cell in line.trim().trim_matches('|').split('|') {
+            let key = layout::plain(cell);
+            if key.is_empty() {
+                continue;
+            }
+            keys.push(key.clone());
+            row.push_str(&key);
+        }
+        if !row.is_empty() {
+            keys.push(row);
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+fn overlap_count(a: &[String], b: &[String]) -> usize {
+    a.iter().filter(|x| b.contains(x)).count()
+}
+
+fn apply_caption_tables(markdown: &str, candidates: &[String]) -> String {
+    let mut text = markdown.to_owned();
+    for candidate in candidates {
+        let cells = md_candidate_cells(candidate);
+        if cells.is_empty() {
+            continue;
+        }
+        let candidate_header = candidate
+            .lines()
+            .next()
+            .map(layout::plain)
+            .unwrap_or_default();
+        let blocks = md_table_blocks(&text);
+        if let Some((start, end, existing, existing_header)) = blocks
+            .iter()
+            .max_by_key(|(_, _, existing, _)| overlap_count(existing, &cells))
+        {
+            if cells.len() > existing.len()
+                && overlap_count(existing, &cells) > 0
+                && *existing_header != candidate_header
+            {
+                let lines: Vec<&str> = text.split('\n').collect();
+                let keys = md_candidate_keys(candidate);
+                let mut merged: Vec<String> = Vec::new();
+                for (i, line) in lines.iter().enumerate() {
+                    if i == *start {
+                        merged.extend(candidate.lines().map(str::to_owned));
+                        continue;
+                    }
+                    if i >= *start && i < *end {
+                        continue;
+                    }
+                    let key = layout::plain(line);
+                    if !key.is_empty()
+                        && (keys.binary_search(&key).is_ok() || segmented_by_keys(&key, &keys))
+                    {
+                        continue;
+                    }
+                    merged.push((*line).to_owned());
+                }
+                text = merged.join("\n");
+            }
+        } else if !text.contains("| ---") && !text.contains("|---") && !text.contains("<table") {
+            let merged = merge_spatial_tables(&text, candidate);
+            if merged != text {
+                text = merged;
+            }
+        }
+    }
+    text
+}
+
 fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
     let lines: Vec<&str> = spatial.lines().collect();
     let mut tables: Vec<(String, Vec<String>)> = Vec::new();
@@ -1048,6 +1172,12 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             .replace("\\*", "*")
             .replace("\\_", "_");
         p.markdown = merge_wrapped_md_tables(&p.markdown);
+        if cfg.tables {
+            let candidates = layout::caption_tables(&p.spans);
+            if !candidates.is_empty() {
+                p.markdown = apply_caption_tables(&p.markdown, &candidates);
+            }
+        }
         if cfg.tables && cfg.json {
             p.tables = if vector_used {
                 vector_tables
