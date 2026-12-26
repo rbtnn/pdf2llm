@@ -40,6 +40,23 @@ fn flattened_table_text_is_removed_after_the_rebuilt_table() {
 }
 
 #[test]
+fn uppercase_digit_page_header_before_larger_title_is_dropped() {
+    let mut header = span(0, 0, 250, "MOHAVE COMMUNITY COLLEGE BIO181");
+    header.size = 14.;
+    let mut title = span(0, 20, 220, "Cellular Replication");
+    title.size = 16.;
+    let mut body = span(0, 60, 120, "Body text");
+    body.size = 13.;
+    let spans = vec![header, title, body.clone(), body.clone(), body];
+    let md = annotate_headings(
+        "MOHAVE COMMUNITY COLLEGE BIO181\n\nCellular Replication\n\nBody text",
+        &spans,
+    );
+    assert!(!md.contains("# MOHAVE"), "{md}");
+    assert!(md.contains("MOHAVE COMMUNITY COLLEGE BIO181"), "{md}");
+}
+
+#[test]
 fn small_nonbold_eyebrow_before_large_bold_heading_is_not_a_heading() {
     let mut eyebrow = span(0, 0, 120, "Overview of product");
     eyebrow.size = 11.;

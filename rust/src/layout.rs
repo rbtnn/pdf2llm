@@ -1469,12 +1469,21 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         .filter_map(|pair| {
             let previous = &pair[0];
             let next = &pair[1];
-            (heading_level(previous, base).is_some()
+            let previous_text = join(previous);
+            let next_text = join(next);
+            let previous_nonbold = !previous.iter().any(|span| span.bold);
+            let ordinary = heading_level(previous, base).is_some()
                 && heading_level(next, base).is_some()
-                && !previous.iter().any(|span| span.bold)
+                && previous_nonbold
                 && next.iter().any(|span| span.bold)
-                && row_size(next) >= row_size(previous) * 1.4)
-                .then(|| plain(&join(previous)))
+                && row_size(next) >= row_size(previous) * 1.4;
+            let page_header = previous_nonbold
+                && previous_text.chars().any(|c| c.is_alphabetic())
+                && !previous_text.chars().any(|c| c.is_lowercase())
+                && previous_text.chars().any(|c| c.is_ascii_digit())
+                && next_text.chars().any(|c| c.is_lowercase())
+                && row_size(next) > row_size(previous) * 1.05;
+            (ordinary || page_header).then(|| plain(&previous_text))
         })
         .collect();
     headings.retain(|(key, _)| !eyebrow_headings.contains(key));
@@ -1618,6 +1627,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 && (4..=100).contains(&chars)
                 && (1..=12).contains(&words)
                 && text.chars().any(|c| c.is_alphabetic())
+                && !eyebrow_headings.contains(&plain(&text))
                 && !is_table_caption(&text)
                 && !text.trim_end().ends_with(['.', ';', ','])
             {
