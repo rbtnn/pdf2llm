@@ -105,7 +105,26 @@ fn gutter_structure(block: &[&[Span]], base: f64) -> Option<String> {
     }
     let grid: Vec<_> = block.iter().map(|r| columns(r, &cuts)).collect();
     let n = cuts.len() + 1;
-    let mut prose = block.len() >= 4 && n <= 3;
+    let header_like = grid.first().is_some_and(|row| {
+        let header_max_words = row
+            .iter()
+            .map(|cell| join(cell).split_whitespace().count())
+            .max()
+            .unwrap_or(0);
+        let short_header = row.iter().all(|cell| {
+            let text = join(cell);
+            !text.trim().is_empty()
+                && text.split_whitespace().count() <= 4
+                && text.chars().count() <= 40
+        });
+        let longer_body = grid.iter().skip(1).any(|body_row| {
+            body_row.iter().any(|cell| {
+                join(cell).split_whitespace().count() >= header_max_words + 2
+            })
+        });
+        short_header && longer_body
+    });
+    let mut prose = block.len() >= 4 && n <= 3 && !header_like;
     let mut aligned = true;
     for c in 0..n {
         let cells: Vec<_> = grid
@@ -162,11 +181,24 @@ fn gutter_structure(block: &[&[Span]], base: f64) -> Option<String> {
     {
         return None;
     }
+    let texts: Vec<Vec<String>> = grid
+        .iter()
+        .map(|row| row.iter().map(|cell| join(cell)).collect())
+        .collect();
+    let row_ys: Vec<f64> = block
+        .iter()
+        .filter_map(|row| row.first().map(|span| span.y))
+        .collect();
+    let texts = if n >= 3 || header_like {
+        merge_spatial_wrapped_rows(texts, row_ys, base)
+    } else {
+        texts
+    };
     let mut result = Vec::new();
-    for (i, row) in grid.iter().enumerate() {
+    for (i, row) in texts.iter().enumerate() {
         let cells: Vec<_> = row
             .iter()
-            .map(|cell| join(cell).replace('\\', "\\\\").replace('|', "\\|"))
+            .map(|cell| cell.replace('\\', "\\\\").replace('|', "\\|"))
             .collect();
         result.push(format!("| {} |", cells.join(" | ")));
         if i == 0 {
@@ -223,6 +255,77 @@ fn cell_text(cell: &[&Span]) -> String {
     let copy: Vec<Span> = cell.iter().map(|s| (*s).clone()).collect();
     join(&copy)
 }
+fn spatial_row_looks_like_wrap(row: &[String], columns: usize, previous: &[String]) -> bool {
+    let populated: Vec<&str> = row
+        .iter()
+        .map(|cell| cell.trim())
+        .filter(|cell| !cell.is_empty())
+        .collect();
+    let previous_populated = previous
+        .iter()
+        .filter(|cell| !cell.trim().is_empty())
+        .count();
+    if populated.is_empty() {
+        return false;
+    }
+    let fragment = |text: &&str| {
+        let Some(first) = text.chars().find(|c| !c.is_whitespace()) else {
+            return false;
+        };
+        first.is_lowercase()
+            || (first.is_ascii_digit() && text.split_whitespace().count() == 1)
+    };
+    if populated.len() < columns {
+        // A wrapped continuation can be partial (for example a lone numeric
+        // suffix). Only attach it when the previous row was more complete and
+        // the row itself consists of numeric/lowercase continuation fragments.
+        return previous_populated > populated.len() && populated.iter().all(fragment);
+    }
+    populated.iter().all(fragment)
+}
+
+fn merge_spatial_wrapped_rows(
+    mut rows: Vec<Vec<String>>,
+    ys: Vec<f64>,
+    base: f64,
+) -> Vec<Vec<String>> {
+    if rows.len() < 2 {
+        return rows;
+    }
+    let columns = rows.first().map_or(0, Vec::len);
+    let mut merged: Vec<Vec<String>> = Vec::new();
+    let mut last_y: Vec<f64> = Vec::new();
+    for (row, y) in rows.drain(..).zip(ys) {
+        if let (Some(previous), Some(&py)) = (merged.last_mut(), last_y.last()) {
+            if y - py < base * 1.35 {
+                if row.iter().all(|cell| cell.trim().is_empty()) {
+                    if let Some(last) = last_y.last_mut() {
+                        *last = y;
+                    }
+                    continue;
+                }
+                if spatial_row_looks_like_wrap(&row, columns, previous) {
+                    for (dst, src) in previous.iter_mut().zip(row) {
+                        if !src.trim().is_empty() {
+                            if !dst.is_empty() {
+                                dst.push(' ');
+                            }
+                            dst.push_str(src.trim());
+                        }
+                    }
+                    if let Some(last) = last_y.last_mut() {
+                        *last = y;
+                    }
+                    continue;
+                }
+            }
+        }
+        merged.push(row);
+        last_y.push(y);
+    }
+    merged
+}
+
 fn merge_wrapped_rows(mut rows: Vec<Vec<String>>, ys: Vec<f64>, base: f64) -> Vec<Vec<String>> {
     if rows.len() < 2 {
         return rows;
@@ -913,11 +1016,67 @@ fn heading_fragment(text: &str) -> bool {
         && trimmed.ends_with('.')
 }
 
+fn column_heading_is_prose(groups: &[Vec<Span>], index: usize, base: f64) -> bool {
+    let Some(row) = groups.get(index) else {
+        return false;
+    };
+    let cells = split_cells(row, base);
+    if cells.len() != 3 {
+        return false;
+    }
+    let anchors: Vec<f64> = cells.iter().map(|cell| cell[0].x).collect();
+    let spacing = anchors
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(f64::INFINITY, f64::min)
+        .max(base);
+    let tolerance = (spacing * 0.12).min(base * 0.9);
+    let mut aligned_rows = 0;
+    for next in groups.iter().skip(index + 1).take(12) {
+        let next_cells = split_cells(next, base);
+        if next_cells.is_empty() {
+            continue;
+        }
+        let matched: Vec<&&[Span]> = next_cells
+            .iter()
+            .filter(|cell| {
+                anchors
+                    .iter()
+                    .any(|anchor| (cell[0].x - *anchor).abs() <= tolerance)
+            })
+            .collect();
+        let prose_cells = matched
+            .iter()
+            .filter(|cell| {
+                let text = join(cell).trim().to_owned();
+                let starts_lower = text
+                    .chars()
+                    .find(|c| c.is_alphabetic())
+                    .is_some_and(|c| c.is_lowercase());
+                starts_lower || text.ends_with(['.', '!', '?'])
+            })
+            .count();
+        if prose_cells >= 2 {
+            return true;
+        }
+        if matched.len() >= 2 {
+            aligned_rows += 1;
+            if aligned_rows >= 3 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 pub(crate) fn column_heading_with_continuations(
     groups: &[Vec<Span>],
     index: usize,
     base: f64,
 ) -> Option<Vec<String>> {
+    if column_heading_is_prose(groups, index, base) {
+        return None;
+    }
     let row = groups.get(index)?;
     let mut labels = column_heading_row(row, base)?;
     let cells = split_cells(row, base);
@@ -2119,8 +2278,199 @@ pub fn above_caption_tables(spans: &[Span]) -> Vec<(String, String)> {
     result
 }
 
+fn single_vertical_char(text: &str) -> Option<char> {
+    let trimmed = text.trim();
+    let mut chars = trimmed.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if !c.is_whitespace() => Some(c),
+        _ => None,
+    }
+}
+
+fn vertical_column_groups(spans: &[Span]) -> Vec<(f64, Vec<usize>, String)> {
+    if spans.len() < 8 {
+        return Vec::new();
+    }
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let mut candidates: Vec<usize> = spans
+        .iter()
+        .enumerate()
+        .filter(|(_, span)| single_vertical_char(&span.text).is_some())
+        .map(|(i, _)| i)
+        .collect();
+    if candidates.len() < 8 {
+        return Vec::new();
+    }
+    candidates.sort_by(|&a, &b| {
+        spans[a]
+            .x
+            .total_cmp(&spans[b].x)
+            .then(spans[a].y.total_cmp(&spans[b].y))
+    });
+    let tolerance = (base * 0.45).max(2.0);
+    let mut clusters: Vec<(f64, Vec<usize>)> = Vec::new();
+    for idx in candidates {
+        let x = spans[idx].x;
+        if let Some((mean, members)) = clusters.last_mut() {
+            if (x - *mean).abs() <= tolerance {
+                let n = members.len() as f64;
+                *mean = (*mean * n + x) / (n + 1.);
+                members.push(idx);
+                continue;
+            }
+        }
+        clusters.push((x, vec![idx]));
+    }
+    let mut result = Vec::new();
+    for (mean_x, mut members) in clusters {
+        if members.len() < 4 {
+            continue;
+        }
+        members.sort_by(|&a, &b| spans[a].y.total_cmp(&spans[b].y));
+        let sizes: Vec<f64> = members.iter().map(|&i| spans[i].size).collect();
+        let size = median(sizes.clone());
+        if size <= 0. {
+            continue;
+        }
+        let min_size = sizes.iter().cloned().fold(f64::INFINITY, f64::min);
+        let max_size = sizes.iter().cloned().fold(0., f64::max);
+        if max_size > min_size * 1.35 {
+            continue;
+        }
+        let cjk_chars = members
+            .iter()
+            .filter(|&&i| spans[i].text.chars().any(east_asian))
+            .count();
+        if cjk_chars < 2 {
+            continue;
+        }
+        let x_left = members
+            .iter()
+            .map(|&i| spans[i].x)
+            .fold(f64::INFINITY, f64::min);
+        let x_right = members
+            .iter()
+            .map(|&i| spans[i].right)
+            .fold(0., f64::max);
+        let y_top = spans[*members.first().unwrap()].y - size;
+        let y_bottom = spans[*members.last().unwrap()].y + size;
+        let overlaps_horizontal = spans.iter().enumerate().any(|(i, span)| {
+            if members.contains(&i) || single_vertical_char(&span.text).is_some() {
+                return false;
+            }
+            span.y >= y_top
+                && span.y <= y_bottom
+                && span.right >= x_left - size
+                && span.x <= x_right + size
+        });
+        if overlaps_horizontal {
+            continue;
+        }
+        let mut gaps = Vec::new();
+        let mut valid = true;
+        for pair in members.windows(2) {
+            let gap = spans[pair[1]].y - spans[pair[0]].y;
+            if gap <= 0. || gap > size * 4.5 {
+                valid = false;
+                break;
+            }
+            gaps.push(gap);
+        }
+        if !valid || gaps.is_empty() {
+            continue;
+        }
+        let step = median(gaps.clone());
+        if !(size * 0.75..=size * 2.2).contains(&step) {
+            continue;
+        }
+        let regular = gaps
+            .iter()
+            .filter(|&&gap| {
+                let slots = (gap / step).round();
+                (1. ..=3.).contains(&slots) && (gap - slots * step).abs() <= step * 0.35
+            })
+            .count();
+        if regular * 10 < gaps.len() * 7 {
+            continue;
+        }
+        let mut text = String::new();
+        for (index, &span_index) in members.iter().enumerate() {
+            if index > 0 {
+                let gap = spans[span_index].y - spans[members[index - 1]].y;
+                let slots = (gap / step).round().max(1.) as usize;
+                for _ in 1..slots {
+                    text.push(' ');
+                }
+            }
+            text.push_str(&spans[span_index].text.trim());
+        }
+        result.push((mean_x, members, text));
+    }
+    result
+}
+
+pub(crate) fn vertical_page(spans: &[Span]) -> Option<(String, Vec<usize>)> {
+    let groups = vertical_column_groups(spans);
+    if groups.is_empty() {
+        return None;
+    }
+    let mut used = vec![false; spans.len()];
+    let mut columns: Vec<(f64, String)> = Vec::new();
+    for (x, members, text) in groups {
+        for &index in &members {
+            used[index] = true;
+        }
+        columns.push((x, text));
+    }
+    if used.iter().filter(|&&flag| flag).count() < 8 {
+        return None;
+    }
+    columns.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let vertical_text = columns
+        .into_iter()
+        .map(|(_, text)| text)
+        .collect::<Vec<_>>()
+        .join("\n");
+    let vertical_size = median(
+        spans
+            .iter()
+            .enumerate()
+            .filter(|(i, _)| used[*i])
+            .map(|(_, span)| span.size)
+            .collect(),
+    );
+    let remaining: Vec<Span> = spans
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| !used[*i])
+        .map(|(_, span)| span.clone())
+        .collect();
+    let remaining_size = median(remaining.iter().map(|span| span.size).collect());
+    let base = if remaining.is_empty() {
+        1.
+    } else {
+        remaining_size.min(vertical_size * 0.7).max(1.)
+    };
+    let horizontal = render_with_base(remaining, base).trim().to_owned();
+    let mut markdown = horizontal;
+    if !markdown.is_empty() {
+        markdown.push_str("\n\n");
+    }
+    markdown.push_str(&vertical_text);
+    let used_indices = used
+        .into_iter()
+        .enumerate()
+        .filter_map(|(i, flag)| flag.then_some(i))
+        .collect();
+    Some((markdown, used_indices))
+}
+
 pub fn render(spans: Row) -> String {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    render_with_base(spans, base)
+}
+
+fn render_with_base(spans: Row, base: f64) -> String {
     let rows = rows(spans, base);
     let captions: Vec<f64> = rows
         .iter()
@@ -2135,7 +2485,14 @@ pub fn render(spans: Row) -> String {
         let level = heading_level(row, base);
         let mono = row.iter().all(|s| s.mono);
         let y = row[0].y;
-        let in_grid = separated(row, base) && pending.last().is_some_and(|r| separated(r, base));
+        // A wrapped continuation can have only one populated cell. Look back a
+        // few rows so it does not break a table block at the next row gap.
+        let in_grid = separated(row, base)
+            && pending
+                .iter()
+                .rev()
+                .take(3)
+                .any(|r| separated(r, base));
         let gap = if in_grid { 3.0 } else { 2.05 };
         if level.is_some() || mono != last_mono || prev.is_some_and(|v: f64| y - v > base * gap) {
             let allow = near_table_caption(&pending, &captions, base);

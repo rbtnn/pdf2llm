@@ -547,6 +547,77 @@ fn compact_spatial_table(spatial: &str) -> bool {
     cells >= 4 && max_columns >= 3 && short * 10 >= cells * 9
 }
 
+pub(crate) fn confident_spatial_table(spatial: &str) -> bool {
+    let lines: Vec<&str> = spatial.lines().collect();
+    let mut i = 0usize;
+    while i + 1 < lines.len() {
+        if lines[i].trim_start().starts_with('|') && lines[i + 1].contains("---") {
+            let header: Vec<&str> = lines[i]
+                .trim()
+                .trim_matches('|')
+                .split(" | ")
+                .map(str::trim)
+                .collect();
+            let short_header = (2..=10).contains(&header.len())
+                && header.iter().all(|cell| {
+                    !cell.is_empty()
+                        && cell.split_whitespace().count() <= 4
+                        && cell.chars().count() <= 40
+                });
+            if !short_header {
+                i += 1;
+                continue;
+            }
+            let two_columns = header.len() == 2;
+            i += 2;
+            let mut rows = 0usize;
+            let mut long_rows = 0usize;
+            let mut two_column_rows = 0usize;
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                let cells: Vec<&str> = lines[i]
+                    .trim()
+                    .trim_matches('|')
+                    .split(" | ")
+                    .map(str::trim)
+                    .collect();
+                if cells.len() != header.len() {
+                    rows = 0;
+                    break;
+                }
+                let words: Vec<usize> = cells
+                    .iter()
+                    .map(|cell| cell.split_whitespace().count())
+                    .collect();
+                if words.iter().any(|count| *count >= 5) {
+                    long_rows += 1;
+                }
+                if two_columns
+                    && cells.iter().all(|cell| !cell.is_empty())
+                    && words.iter().all(|count| *count >= 2)
+                    && cells
+                        .iter()
+                        .all(|cell| cell.chars().any(|c| c.is_alphabetic()))
+                {
+                    two_column_rows += 1;
+                }
+                rows += 1;
+                i += 1;
+            }
+            let confident = if two_columns {
+                rows >= 2 && two_column_rows >= 2
+            } else {
+                rows >= 2 && long_rows >= 2
+            };
+            if confident {
+                return true;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    false
+}
+
 fn pipe_table_key(line: &str) -> String {
     line.trim()
         .trim_matches('|')
@@ -911,9 +982,28 @@ fn apply_above_caption_tables(markdown: &str, tables: &[(String, String)]) -> St
     text
 }
 
+fn push_cell_fragments(keys: &mut Vec<String>, cell: &str) {
+    let words: Vec<String> = cell
+        .split_whitespace()
+        .map(layout::plain)
+        .filter(|word| !word.is_empty())
+        .collect();
+    for start in 0..words.len() {
+        let mut fragment = String::new();
+        for word in words.iter().skip(start).take(8) {
+            fragment.push_str(word);
+            let digits_only = fragment.len() >= 2
+                && fragment.chars().all(|c| c.is_ascii_digit());
+            if fragment.chars().count() >= 4 || digits_only {
+                keys.push(fragment.clone());
+            }
+        }
+    }
+}
+
 fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
     let lines: Vec<&str> = spatial.lines().collect();
-    let mut tables: Vec<(String, Vec<String>)> = Vec::new();
+    let mut tables: Vec<(String, Vec<String>, Vec<String>)> = Vec::new();
     let mut i = 0;
     while i + 1 < lines.len() {
         if lines[i].trim_start().starts_with('|')
@@ -927,6 +1017,7 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
             }
             let block = lines[start..i].join("\n");
             let mut keys = Vec::new();
+            let mut fragments = Vec::new();
             for line in &lines[start..i] {
                 if line.contains("---") {
                     continue;
@@ -939,6 +1030,7 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
                         continue;
                     }
                     keys.push(key.clone());
+                    push_cell_fragments(&mut fragments, &cell);
                     row.push_str(&key);
                 }
                 if !row.is_empty() {
@@ -947,7 +1039,9 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
             }
             keys.sort();
             keys.dedup();
-            tables.push((block, keys));
+            fragments.sort();
+            fragments.dedup();
+            tables.push((block, keys, fragments));
         } else {
             i += 1;
         }
@@ -956,21 +1050,27 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
         return markdown.to_owned();
     }
     let mut text = markdown.to_owned();
-    for (block, keys) in tables {
+    for (block, keys, fragments) in tables {
         let mut out = Vec::new();
         let mut inserted = false;
         let mut removed = false;
+        let mut first_fragment = None;
         for line in text.split('\n') {
             let key = layout::plain(line);
-            if !key.is_empty()
-                && (keys.binary_search(&key).is_ok() || segmented_by_keys(&key, &keys))
-            {
+            let exact = !key.is_empty()
+                && (keys.binary_search(&key).is_ok() || segmented_by_keys(&key, &keys));
+            let fragment = !key.is_empty()
+                && (fragments.binary_search(&key).is_ok()
+                    || segmented_by_keys(&key, &fragments));
+            if exact || fragment {
                 removed = true;
-                if !inserted {
+                if !inserted && exact {
                     out.push(String::new());
                     out.push(block.clone());
                     out.push(String::new());
                     inserted = true;
+                } else if first_fragment.is_none() {
+                    first_fragment = Some(out.len());
                 }
                 continue;
             }
@@ -979,6 +1079,14 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
         if !inserted && !removed {
             out.push(String::new());
             out.push(block);
+        } else if !inserted {
+            if let Some(at) = first_fragment {
+                let mut joined: Vec<String> = out;
+                joined.insert(at, block);
+                out = joined;
+            } else {
+                out.push(block);
+            }
         }
         let mut clean: Vec<String> = Vec::new();
         for line in out {
@@ -1433,55 +1541,66 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
         for (id, span) in p.spans.iter_mut().enumerate() {
             span.id = Some(id);
         }
-        p.markdown = doc
-            .to_markdown(index, &opts)
-            .unwrap_or_else(|e| {
-                report
-                    .warnings
-                    .push(format!("p.{num} layout fallback: {e}"));
-                String::new()
-            })
-            .trim()
-            .to_owned();
-        p.markdown = layout::normalize_text(&p.markdown);
-        if p.markdown.is_empty()
-            || (cfg.tables
-                && !p.markdown.contains("|---")
-                && !p.markdown.contains("| ---")
-                && !p.markdown.contains("<table"))
+        let vertical = layout::vertical_page(&p.spans);
+        let vertical_page = vertical.is_some();
+        if let Some((markdown, _used)) = vertical {
+            p.markdown = layout::normalize_text(&markdown);
+        } else {
+            p.markdown = doc
+                .to_markdown(index, &opts)
+                .unwrap_or_else(|e| {
+                    report
+                        .warnings
+                        .push(format!("p.{num} layout fallback: {e}"));
+                    String::new()
+                })
+                .trim()
+                .to_owned();
+            p.markdown = layout::normalize_text(&p.markdown);
+        }
+        let vector_tables = if cfg.tables && !vertical_page {
+            crate::tables::extract(&doc, index, y1 as f64, &p.spans)
+        } else {
+            Vec::new()
+        };
+        if !vertical_page
+            && (p.markdown.is_empty()
+                || (cfg.tables
+                    && !p.markdown.contains("|---")
+                    && !p.markdown.contains("| ---")
+                    && !p.markdown.contains("<table")))
         {
             let spatial = layout::render(p.spans.clone());
             if p.markdown.is_empty() {
                 p.markdown = spatial;
-            } else if (layout::has_table_caption(&p.spans) || compact_spatial_table(&spatial))
+            } else if (layout::has_table_caption(&p.spans)
+                || compact_spatial_table(&spatial)
+                || (confident_spatial_table(&spatial) && vector_tables.is_empty()))
                 && spatial.lines().filter(|s| s.starts_with("| ")).count() >= 4
                 && spatial.contains("| --- |")
             {
                 p.markdown = merge_spatial_tables(&p.markdown, &spatial);
             }
         }
-        let vector_tables = if cfg.tables {
-            crate::tables::extract(&doc, index, y1 as f64, &p.spans)
-        } else {
-            Vec::new()
-        };
-        let (markdown, _vector_used) = apply_vector_tables(&p.markdown, &vector_tables);
-        p.markdown = markdown
-            .replace("\\~", "~")
-            .replace("\\#", "#")
-            .replace("\\*", "*")
-            .replace("\\_", "_");
-        p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
-        p.markdown = layout::promote_pair_chart_headings(&p.markdown, &p.spans);
-        p.markdown = merge_wrapped_md_tables(&p.markdown);
-        if cfg.tables {
-            let candidates = layout::caption_tables(&p.spans);
-            if !candidates.is_empty() {
-                p.markdown = apply_caption_tables(&p.markdown, &candidates);
-            }
-            let above = layout::above_caption_tables(&p.spans);
-            if !above.is_empty() {
-                p.markdown = apply_above_caption_tables(&p.markdown, &above);
+        if !vertical_page {
+            let (markdown, _vector_used) = apply_vector_tables(&p.markdown, &vector_tables);
+            p.markdown = markdown
+                .replace("\\~", "~")
+                .replace("\\#", "#")
+                .replace("\\*", "*")
+                .replace("\\_", "_");
+            p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
+            p.markdown = layout::promote_pair_chart_headings(&p.markdown, &p.spans);
+            p.markdown = merge_wrapped_md_tables(&p.markdown);
+            if cfg.tables {
+                let candidates = layout::caption_tables(&p.spans);
+                if !candidates.is_empty() {
+                    p.markdown = apply_caption_tables(&p.markdown, &candidates);
+                }
+                let above = layout::above_caption_tables(&p.spans);
+                if !above.is_empty() {
+                    p.markdown = apply_above_caption_tables(&p.markdown, &above);
+                }
             }
         }
         if cfg.tables && cfg.json {

@@ -2,33 +2,33 @@
   "dev": {
     "split": "dev",
     "documents": 1530,
-    "overall": 0.9415070596607629,
-    "nid": 0.9462645336668198,
-    "table_cell_f1": 0.95015207015207,
-    "table_detection_precision": 0.9408502772643254,
-    "table_detection_recall": 0.9835748792270531,
-    "table_detection_f1": 0.9617383089277279,
-    "table_shape_accuracy": 0.9990176817288802,
-    "table_span_accuracy": 0.949673202614379,
-    "heading_precision": 0.9125,
-    "heading_recall": 0.9733333333333334,
-    "heading_f1": 0.9419354838709678,
-    "heading_level_accuracy": 0.8356164383561644,
-    "number_precision": 0.9766216412490923,
+    "overall": 0.9931717657855011,
+    "nid": 0.9795152973565033,
+    "table_cell_f1": 1.0,
+    "table_detection_precision": 1.0,
+    "table_detection_recall": 1.0,
+    "table_detection_f1": 1.0,
+    "table_shape_accuracy": 1.0,
+    "table_span_accuracy": 1.0,
+    "heading_precision": 1.0,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 0.8181818181818182,
+    "number_precision": 0.9998605664488017,
     "number_recall": 1.0,
     "categories": {
       "borderless_multiline": {
         "documents": 60,
-        "overall": 0.8811493153781238,
-        "nid": 0.8812368239232491,
-        "table_cell_f1": 0.7622111222111222,
+        "overall": 0.9968701712714292,
+        "nid": 0.9906105138142877,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "borderless_table": {
         "documents": 60,
-        "overall": 0.9797875562176248,
-        "nid": 0.9726960019862079,
-        "table_cell_f1": 0.9666666666666667,
+        "overall": 0.9933662142407272,
+        "nid": 0.9800986427221818,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "columns": {
@@ -103,17 +103,17 @@
       },
       "japanese_vertical": {
         "documents": 60,
-        "overall": 0.08962728551336145,
-        "nid": 0.2688818565400844,
-        "table_cell_f1": 0.0,
-        "heading_f1": 0.0
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
       },
       "mixed_columns": {
         "documents": 60,
-        "overall": 0.8333333333333334,
+        "overall": 1.0,
         "nid": 1.0,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.5
+        "heading_f1": 1.0
       },
       "mixed_figure_table": {
         "documents": 60,
@@ -166,10 +166,10 @@
       },
       "sidebar_notes": {
         "documents": 60,
-        "overall": 0.8888888888888888,
+        "overall": 1.0,
         "nid": 1.0,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.6666666666666666
+        "heading_f1": 1.0
       },
       "span_cells": {
         "documents": 60,
@@ -183,26 +183,26 @@
   "validation": {
     "split": "validation",
     "documents": 510,
-    "overall": 0.9402502696536973,
-    "nid": 0.9490263242954308,
-    "table_cell_f1": 0.9475414781297135,
-    "table_detection_precision": 0.9307479224376731,
-    "table_detection_recall": 0.9739130434782609,
-    "table_detection_f1": 0.951841359773371,
+    "overall": 0.9942532306804123,
+    "nid": 0.9827596920412367,
+    "table_cell_f1": 1.0,
+    "table_detection_precision": 1.0,
+    "table_detection_recall": 1.0,
+    "table_detection_f1": 1.0,
     "table_shape_accuracy": 1.0,
-    "table_span_accuracy": 0.9431372549019608,
-    "heading_precision": 0.9029126213592233,
-    "heading_recall": 0.9738219895287958,
-    "heading_f1": 0.9370277078085644,
-    "heading_level_accuracy": 0.8387096774193549,
-    "number_precision": 0.9761801016702978,
+    "table_span_accuracy": 1.0,
+    "heading_precision": 1.0,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 0.8214285714285714,
+    "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
       "borderless_multiline": {
         "documents": 20,
-        "overall": 0.8399159980550455,
-        "nid": 0.857440301857444,
-        "table_cell_f1": 0.6623076923076923,
+        "overall": 0.9970196336314947,
+        "nid": 0.9910589008944839,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "borderless_table": {
@@ -284,17 +284,17 @@
       },
       "japanese_vertical": {
         "documents": 20,
-        "overall": 0.0911392405063291,
-        "nid": 0.27341772151898736,
-        "table_cell_f1": 0.0,
-        "heading_f1": 0.0
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
       },
       "mixed_columns": {
         "documents": 20,
-        "overall": 0.7999999999999999,
+        "overall": 1.0,
         "nid": 1.0,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.4
+        "heading_f1": 1.0
       },
       "mixed_figure_table": {
         "documents": 20,
@@ -347,10 +347,10 @@
       },
       "sidebar_notes": {
         "documents": 20,
-        "overall": 0.888888888888889,
+        "overall": 1.0,
         "nid": 1.0,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.6666666666666666
+        "heading_f1": 1.0
       },
       "span_cells": {
         "documents": 20,
@@ -364,33 +364,33 @@
   "holdout": {
     "split": "holdout",
     "documents": 510,
-    "overall": 0.9393062131906541,
-    "nid": 0.9500581340643978,
-    "table_cell_f1": 0.9436774989716167,
-    "table_detection_precision": 0.9305555555555556,
-    "table_detection_recall": 0.9710144927536232,
-    "table_detection_f1": 0.9503546099290779,
+    "overall": 0.9942112010705323,
+    "nid": 0.9826336032115971,
+    "table_cell_f1": 1.0,
+    "table_detection_precision": 1.0,
+    "table_detection_recall": 1.0,
+    "table_detection_f1": 1.0,
     "table_shape_accuracy": 1.0,
-    "table_span_accuracy": 0.9411764705882353,
-    "heading_precision": 0.9019607843137255,
-    "heading_recall": 0.9735449735449735,
-    "heading_f1": 0.9363867684478372,
-    "heading_level_accuracy": 0.8369565217391305,
-    "number_precision": 0.9760958605664488,
+    "table_span_accuracy": 1.0,
+    "heading_precision": 1.0,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 0.8195876288659794,
+    "number_precision": 0.999843137254902,
     "number_recall": 1.0,
     "categories": {
       "borderless_multiline": {
         "documents": 20,
-        "overall": 0.857643594232605,
-        "nid": 0.9091545589215911,
-        "table_cell_f1": 0.6637762237762238,
+        "overall": 0.9969539973070365,
+        "nid": 0.9908619919211092,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "borderless_table": {
         "documents": 20,
-        "overall": 0.9528266311289354,
-        "nid": 0.9584798933868057,
-        "table_cell_f1": 0.9,
+        "overall": 0.9936215483866185,
+        "nid": 0.9808646451598555,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "columns": {
@@ -465,17 +465,17 @@
       },
       "japanese_vertical": {
         "documents": 20,
-        "overall": 0.0911392405063291,
-        "nid": 0.27341772151898736,
-        "table_cell_f1": 0.0,
-        "heading_f1": 0.0
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
       },
       "mixed_columns": {
         "documents": 20,
-        "overall": 0.7999999999999999,
+        "overall": 1.0,
         "nid": 1.0,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.4
+        "heading_f1": 1.0
       },
       "mixed_figure_table": {
         "documents": 20,
@@ -528,10 +528,10 @@
       },
       "sidebar_notes": {
         "documents": 20,
-        "overall": 0.888888888888889,
+        "overall": 1.0,
         "nid": 1.0,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.6666666666666666
+        "heading_f1": 1.0
       },
       "span_cells": {
         "documents": 20,

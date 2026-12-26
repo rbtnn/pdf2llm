@@ -50,21 +50,25 @@ reproducible metrics; they are not the official `opendataloader-bench` scores.
 
 | Split | Documents | Overall | NID | Table cell F1 | Heading F1 |
 |---|---:|---:|---:|---:|---:|
-| dev | 810 | 0.9870 | 0.9812 | 0.9799 | 1.0000 |
-| validation | 270 | 0.9851 | 0.9804 | 0.9750 | 1.0000 |
-| holdout | 270 | 0.9833 | 0.9823 | 0.9677 | 1.0000 |
+| dev | 810 | 0.9966 | 0.9898 | 1.0000 | 1.0000 |
+| validation | 270 | 0.9968 | 0.9903 | 1.0000 | 1.0000 |
+| holdout | 270 | 0.9967 | 0.9900 | 1.0000 | 1.0000 |
 
-`baseline-v4.json` / `baseline-v4.md` record the initial v4 baseline:
+`baseline-v4.json` / `baseline-v4.md` record the current v4 baseline:
 
 | Split | Documents | Overall | NID | Table cell F1 | Heading F1 |
 |---|---:|---:|---:|---:|---:|
-| dev | 1,530 | 0.9415 | 0.9463 | 0.9502 | 0.9419 |
-| validation | 510 | 0.9403 | 0.9490 | 0.9475 | 0.9370 |
-| holdout | 510 | 0.9393 | 0.9501 | 0.9437 | 0.9364 |
+| dev | 1,530 | 0.9932 | 0.9795 | 1.0000 | 1.0000 |
+| validation | 510 | 0.9943 | 0.9828 | 1.0000 | 1.0000 |
+| holdout | 510 | 0.9942 | 0.9826 | 1.0000 | 1.0000 |
 
-The v4 holdout is for final confirmation, not tuning. The initial v4
-baseline already exposes low categories (`japanese_vertical`, `mixed_columns`,
-`sidebar_notes`, `borderless_multiline`) that need later improvement.
+The v4 holdout is for final confirmation, not tuning. The initial v4 baseline
+exposed low categories (`japanese_vertical`, `mixed_columns`, `sidebar_notes`,
+`borderless_multiline`); generic fixes now cover single-character vertical
+Japanese columns, prose mixed columns, sidebar headings, and captionless
+borderless tables with one or more data rows. Remaining NID gaps are mainly
+HTML span-table serialization of negative cells, figure labels, and some
+multi-page reading-order cases.
 
 The corpora are intentionally kept out of git because they contain generated PDFs
 and truth data. The generator and evaluator are committed so the measurement

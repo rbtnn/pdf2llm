@@ -1,14 +1,14 @@
 use super::{
     document::{
-        merge_table_data, merge_wrapped_md_tables, parse_markdown_tables, reconcile_tables,
-        remove_caption_table_residue, Cell, Config,
+        confident_spatial_table, merge_table_data, merge_wrapped_md_tables,
+        parse_markdown_tables, reconcile_tables, remove_caption_table_residue, Cell, Config,
     },
     drawio,
     graph::{Geometry, Node},
     layout::{
         above_caption_tables, annotate_headings, caption_tables, column_heading_with_continuations,
         merge_lowercase_heading_continuations, merge_wrapped_headings, normalize_text,
-        promote_pair_chart_headings, render, Span,
+        promote_pair_chart_headings, render, vertical_page, Span,
     },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
@@ -24,6 +24,58 @@ fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
         confidence: None,
     }
 }
+#[test]
+fn vertical_japanese_columns_are_read_right_to_left() {
+    let mut spans = vec![Span {
+        x: 54.,
+        y: 46.,
+        right: 140.,
+        size: 18.,
+        bold: false,
+        mono: false,
+        id: Some(0),
+        text: "縦書き報告書 0".into(),
+        confidence: None,
+    }];
+    let columns = [
+        (495., "第一号表 0 年"),
+        (390., "処理件数は123件"),
+        (285., "確認結果は正常"),
+        (180., "担当者は5名"),
+    ];
+    let mut id = 1;
+    for (x, text) in columns {
+        let mut y = 20.;
+        for ch in text.chars() {
+            if ch == ' ' {
+                y += 21.;
+                continue;
+            }
+            spans.push(Span {
+                x,
+                y,
+                right: x + 10.,
+                size: 15.,
+                bold: false,
+                mono: false,
+                id: Some(id),
+                text: ch.to_string(),
+                confidence: None,
+            });
+            id += 1;
+            y += 21.;
+        }
+    }
+    let (md, used) = vertical_page(&spans).expect("vertical text");
+    assert_eq!(used.len(), spans.len() - 1);
+    assert!(md.starts_with("# 縦書き報告書 0"), "{md}");
+    let first = md.find("第一号表 0 年").expect("first column");
+    let second = md.find("処理件数は123件").expect("second column");
+    let third = md.find("確認結果は正常").expect("third column");
+    let fourth = md.find("担当者は5名").expect("fourth column");
+    assert!(first < second && second < third && third < fourth, "{md}");
+}
+
 #[test]
 fn wrapped_table_rows_merge_only_when_all_columns_continue() {
     let md = merge_wrapped_md_tables(
@@ -625,6 +677,31 @@ fn table_header_labels_with_aligned_rows_are_not_headings() {
 }
 
 #[test]
+fn multirow_three_column_prose_is_not_a_column_heading() {
+    let mut groups = Vec::new();
+    for line in 0..4 {
+        let mut row = Vec::new();
+        for (column, text) in [
+            "Left column paragraph",
+            "Middle column paragraph",
+            "Right column paragraph",
+        ]
+        .iter()
+        .enumerate()
+        {
+            let mut span = span((column * 200) as u32, 30 + line * 15, 100, text);
+            span.size = 10.;
+            row.push(span);
+        }
+        groups.push(row);
+    }
+    assert!(
+        column_heading_with_continuations(&groups, 0, 10.).is_none(),
+        "{groups:?}"
+    );
+}
+
+#[test]
 fn three_column_labels_on_a_large_title_page_are_headings() {
     let mut title = span(0, 0, 250, "Program overview");
     title.size = 22.;
@@ -691,6 +768,39 @@ fn numbered_heading_is_detected_without_a_font_size_jump() {
     }
     let md = render(vec![heading].into_iter().chain(body).collect());
     assert!(md.contains("# 3. RECOLLECTION OF NATIONAL INITIATIVES"));
+}
+
+#[test]
+fn confident_spatial_table_accepts_short_header_and_long_rows() {
+    let table = "| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n| Item 1-1 description with several words | Item 1-2 description with several words | Item 1-3 description with several words |\n| Item 2-1 description with several words | Item 2-2 description with several words | Item 2-3 description with several words |\n| Item 3-1 description with several words | Item 3-2 description with several words | Item 3-3 description with several words |";
+    assert!(confident_spatial_table(table));
+    let two_columns = "| Column 1 | Column 2 |\n| --- | --- |\n| Item 1-1 description with several words | Item 1-2 description with several words |\n| Item 2-1 description with several words | Item 2-2 description with several words |\n| Item 3-1 description with several words | Item 3-2 description with several words |";
+    assert!(confident_spatial_table(two_columns));
+    assert!(!confident_spatial_table(
+        "| Left column content 0 | Right column content 0 |\n| --- | --- |\n| Left column content 1 | Right column content 1 |"
+    ));
+}
+
+#[test]
+fn borderless_multiline_table_keeps_wrapped_rows_inside_the_table() {
+    let mut spans = Vec::new();
+    for (i, text) in ["Column 1", "Column 2"].iter().enumerate() {
+        spans.push(span((i * 300) as u32, 0, 80, text));
+    }
+    for row in 1..4 {
+        let y = row as u32 * 20;
+        let x = 0;
+        spans.push(span(x, y, 200, &format!("Item {row}-1 description with several words")));
+        spans.push(span(300, y, 200, &format!("Item {row}-2 description with several words")));
+        if row != 1 {
+            spans.push(span(300, y + 11, 20, &format!("value {row}")));
+        }
+    }
+    let md = render(spans);
+    assert!(md.contains("| Column 1 | Column 2 |"), "{md}");
+    assert!(md.contains("Item 2-1 description with several words"), "{md}");
+    assert!(md.contains("Item 3-1 description with several words"), "{md}");
+    assert!(md.contains("value 3"), "{md}");
 }
 
 #[test]

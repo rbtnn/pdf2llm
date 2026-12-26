@@ -706,7 +706,10 @@ def make_sidebar_pdf(path: Path, idx: int):
         "kind": "sidebar",
         "category": "sidebar_notes",
         "tables": [],
-        "headings": [{"level": 1, "text": title}],
+        "headings": [
+            {"level": 1, "text": title},
+            {"level": 2, "text": "Sidebar notes"},
+        ],
         "blocks": blocks,
     }
 
