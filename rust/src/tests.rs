@@ -262,7 +262,7 @@ fn lowercase_sentence_fragments_are_not_headings() {
     title.size = 22.;
     title.bold = true;
     let md = annotate_headings(
-        "continuing from the previous line\n\nReal heading",
+        "# continuing from the previous line\n\nReal heading",
         &[fragment, title],
     );
     assert!(!md.contains("# continuing"), "{md}");

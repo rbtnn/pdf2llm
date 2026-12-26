@@ -952,9 +952,14 @@ fn sanitize_existing_headings(markdown: &str) -> String {
                 && title
                     .chars()
                     .all(|c| c.is_ascii_digit() || c.is_whitespace());
+            let starts_lower = title
+                .chars()
+                .find(|c| c.is_alphabetic())
+                .is_some_and(|c| c.is_lowercase());
             if labelled_caption(title)
                 || toc_entry(title)
                 || page_number
+                || starts_lower
                 || (in_toc && trailing_page_number(title))
             {
                 title.to_owned()
