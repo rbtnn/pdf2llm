@@ -25,6 +25,9 @@ def baseline() -> dict:
         "teds_count": 42,
         "mhs_count": 107,
         "missing_predictions": 0,
+        "document_scores": {
+            "doc-1": {"overall": 0.90, "nid": 0.95, "teds": 0.80, "mhs": 0.85}
+        },
     }
 
 
@@ -61,6 +64,38 @@ class CompareTest(unittest.TestCase):
         result["documents"] = 199
         self.assertFalse(compare(baseline(), result)["accepted"])
 
+    def test_rejects_metric_count_change(self):
+        result = baseline()
+        result["mhs_count"] = 106
+        verdict = compare(baseline(), result)
+        self.assertFalse(verdict["accepted"])
+        self.assertTrue(any("mhs_count" in reason for reason in verdict["reasons"]))
+
+    def test_rejects_missing_document(self):
+        result = baseline()
+        result["document_scores"] = {}
+        verdict = compare(baseline(), result)
+        self.assertFalse(verdict["accepted"])
+        self.assertTrue(any("missing document scores" in reason for reason in verdict["reasons"]))
+
+    def test_rejects_document_overall_regression(self):
+        result = baseline()
+        result["document_scores"]["doc-1"]["overall"] -= 0.03
+        verdict = compare(baseline(), result)
+        self.assertFalse(verdict["accepted"])
+        self.assertTrue(any("document-level" in reason for reason in verdict["reasons"]))
+
+    def test_allows_small_document_regression(self):
+        result = baseline()
+        result["document_scores"]["doc-1"]["overall"] -= 0.01
+        result["document_scores"]["doc-1"]["mhs"] -= 0.04
+        self.assertTrue(compare(baseline(), result)["accepted"])
+
+    def test_rejects_document_metric_regression(self):
+        result = baseline()
+        result["document_scores"]["doc-1"]["mhs"] -= 0.06
+        self.assertFalse(compare(baseline(), result)["accepted"])
+
     def test_canonical_reads_evaluator_output(self):
         evaluation = {
             "summary": {"engine_name": "pdf2llm-rust", "document_count": 200},
@@ -76,6 +111,17 @@ class CompareTest(unittest.TestCase):
                 "mhs_count": 107,
                 "missing_predictions": 0,
             },
+            "documents": [
+                {
+                    "document_id": "doc-1",
+                    "scores": {
+                        "overall": 0.90,
+                        "nid": 0.95,
+                        "teds": 0.80,
+                        "mhs": 0.85,
+                    },
+                }
+            ],
         }
         self.assertEqual(canonical(copy.deepcopy(evaluation)), baseline())
 

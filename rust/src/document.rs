@@ -639,9 +639,10 @@ fn apply_vector_tables(markdown: &str, tables: &[crate::tables::Table]) -> (Stri
             && !text.contains("|---")
             && !text.contains("<table")
         {
-            let merged = merge_spatial_tables(&text, &table.markdown());
+            let rendered = table.markdown();
+            let merged = merge_spatial_tables(&text, &rendered);
             if merged != text {
-                text = merged;
+                text = remove_caption_table_residue(&merged, &rendered);
                 used = true;
             }
         }
@@ -1075,7 +1076,7 @@ pub(crate) fn merge_wrapped_md_tables(markdown: &str) -> String {
     out.join("\n")
 }
 
-fn merge_table_data(tables: Vec<Vec<Vec<Cell>>>) -> Vec<Vec<Vec<Cell>>> {
+pub(crate) fn merge_table_data(tables: Vec<Vec<Vec<Cell>>>) -> Vec<Vec<Vec<Cell>>> {
     tables
         .into_iter()
         .map(|table| {
@@ -1098,6 +1099,9 @@ fn merge_table_data(tables: Vec<Vec<Vec<Cell>>>) -> Vec<Vec<Vec<Cell>>> {
                                 }
                                 dst.text.push_str(src.text.trim());
                             }
+                            dst.span_ids.extend(src.span_ids);
+                            dst.span_ids.sort_unstable();
+                            dst.span_ids.dedup();
                         }
                         continue;
                     }

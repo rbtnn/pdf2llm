@@ -1677,6 +1677,26 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     if suppress_small {
         headings.retain(|(key, _)| !dense_demote.contains(key));
     }
+    let mut heading_budget: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    for (key, _) in &headings {
+        *heading_budget.entry(key.clone()).or_default() += 1;
+    }
+    let mut heading_uses: std::collections::HashMap<String, usize> =
+        std::collections::HashMap::new();
+    let mut take_heading = |key: &str| -> bool {
+        let limit = heading_budget
+            .get(key)
+            .copied()
+            .unwrap_or(usize::MAX);
+        let used = heading_uses.entry(key.to_owned()).or_default();
+        if *used >= limit {
+            false
+        } else {
+            *used += 1;
+            true
+        }
+    };
     let lines: Vec<String> = markdown
         .split('\n')
         .map(|line| {
@@ -1694,7 +1714,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     plain(title).to_lowercase().as_str(),
                     "contents" | "tableofcontents"
                 );
-                if labelled_caption(title)
+                let keep_heading = !(labelled_caption(title)
                     || toc_entry(title)
                     || page_number
                     || (toc_page && !toc_title)
@@ -1710,11 +1730,11 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                             .is_some_and(|allowed| allowed.contains(&plain(title))))
                     || column_allowed
                         .as_ref()
-                        .is_some_and(|allowed| !allowed.contains(&plain(title)))
-                {
-                    title.to_owned()
-                } else {
+                        .is_some_and(|allowed| !allowed.contains(&plain(title))));
+                if keep_heading && take_heading(&plain(title)) {
                     line.to_owned()
+                } else {
+                    title.to_owned()
                 }
             } else if !line.trim().is_empty() {
                 if content_lines == 1
@@ -1723,9 +1743,13 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     && !toc_entry(trimmed)
                     && trimmed.chars().count() <= 120
                 {
-                    return format!("# {}", unstyled(trimmed));
+                    let title = unstyled(trimmed);
+                    if take_heading(&plain(&title)) {
+                        return format!("# {title}");
+                    }
+                    return line.to_owned();
                 }
-                if let Some((_, title)) = headings.iter().find(|(key, _)| {
+                if let Some((key, title)) = headings.iter().find(|(key, _)| {
                     *key == plain(line)
                         && (!suppress_small
                             || large_heading_keys.contains(key)
@@ -1733,7 +1757,11 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                                 .as_ref()
                                 .is_some_and(|allowed| allowed.contains(key)))
                 }) {
-                    return format!("# {title}");
+                    return if take_heading(key) {
+                        format!("# {title}")
+                    } else {
+                        line.to_owned()
+                    };
                 }
                 let split = headings
                     .iter()
@@ -1750,14 +1778,19 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                             })
                     })
                     .max_by_key(|(_, title)| title.len())
-                    .and_then(|(_, title)| {
+                    .and_then(|(key, title)| {
                         let pos = trimmed.find(title)?;
                         let rest = trimmed[pos + title.len()..].trim_start_matches(|c: char| {
                             c == '*' || c == '_' || c.is_whitespace()
                         });
-                        (!rest.is_empty()).then(|| format!("# {title}\n\n{rest}"))
+                        (!rest.is_empty()).then(|| {
+                            (key.clone(), format!("# {title}\n\n{rest}"))
+                        })
                     });
-                split.unwrap_or_else(|| line.to_owned())
+                match split {
+                    Some((key, rendered)) if take_heading(&key) => rendered,
+                    _ => line.to_owned(),
+                }
             } else {
                 line.to_owned()
             }

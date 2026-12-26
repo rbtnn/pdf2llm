@@ -1,6 +1,6 @@
 use super::{
     document::{
-        merge_wrapped_md_tables, parse_markdown_tables, reconcile_tables,
+        merge_table_data, merge_wrapped_md_tables, parse_markdown_tables, reconcile_tables,
         remove_caption_table_residue, Cell, Config,
     },
     drawio,
@@ -44,6 +44,25 @@ fn markdown_tables_preserve_escaped_pipes_and_html_spans() {
     assert_eq!(tables[1][0][1].rowspan, 2);
     assert_eq!(tables[1][0][1].text, "Side & left");
     assert_eq!(tables[1][1][0].text, "A < B");
+}
+
+#[test]
+fn wrapped_table_row_merge_keeps_source_span_ids() {
+    let cell = |text: &str, ids: Vec<usize>| Cell {
+        text: text.into(),
+        colspan: 1,
+        rowspan: 1,
+        span_ids: ids,
+    };
+    let tables = vec![vec![
+        vec![cell("first part", vec![1]), cell("second part", vec![2])],
+        vec![cell("continued", vec![3]), cell("more", vec![4])],
+    ]];
+    let merged = merge_table_data(tables);
+    assert_eq!(merged[0].len(), 1);
+    assert_eq!(merged[0][0][0].text, "first part continued");
+    assert_eq!(merged[0][0][0].span_ids, vec![1, 3]);
+    assert_eq!(merged[0][0][1].span_ids, vec![2, 4]);
 }
 
 #[test]
@@ -757,6 +776,24 @@ fn bold_markdown_lines_are_normalized_to_headings() {
     heading.bold = true;
     let md = annotate_headings("**Section heading**\n\nBody text", &[heading]);
     assert_eq!(md, "# Section heading\n\nBody text");
+}
+
+#[test]
+fn duplicate_heading_spans_do_not_promote_a_later_table_fragment() {
+    let mut top = span(0, 0, 100, "Version History");
+    top.size = 16.;
+    let mut section = span(0, 20, 100, "Version History");
+    section.size = 16.;
+    let mut body = span(0, 40, 100, "Body text");
+    body.size = 10.;
+    let spans = vec![top, section, body.clone(), body.clone(), body];
+    let md = annotate_headings(
+        "# Version History\n\n## Version History\n\n**Version History** **Change**\n\nBody text",
+        &spans,
+    );
+    assert!(md.contains("**Version History** **Change**"), "{md}");
+    assert_eq!(md.matches("Version History").count(), 3, "{md}");
+    assert!(!md.contains("# Version History\n\nChange"), "{md}");
 }
 
 #[test]

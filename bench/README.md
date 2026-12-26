@@ -13,7 +13,7 @@ npm run bench:general -- \
   --out /tmp/pdf2llm-general-result.json
 ```
 
-標準の評価条件は `--ocr never --no-images --no-diagrams` です。Overallの低下、NID/TEDS/MHSの0.001を超える低下、欠測を拒否します。
+標準の評価条件は `--ocr never --no-images --no-diagrams` です。Overallの低下、NID/TEDS/MHSの0.001を超える低下、欠測、対象件数の変化を拒否します。文書集合と文書別スコアも照合し、文書単位のOverall 0.02超またはNID/TEDS/MHS 0.05超の低下を拒否します。許容値はコマンドラインで変更できます。結果を世代保存する場合は `--history-dir /path/to/history` を指定します。
 
 合成ベンチマークは生成済みの `bench/synthetic/v3` を使い、次のように実行します。
 
