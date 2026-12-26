@@ -270,6 +270,49 @@ fn lowercase_sentence_fragments_are_not_headings() {
 }
 
 #[test]
+fn table_header_labels_with_aligned_rows_are_not_headings() {
+    let mut title = span(0, 0, 200, "AI Packs");
+    title.size = 22.;
+    let headers = ["OCR", "Recommendation", "Product semantic search"];
+    let rows = [
+        [
+            "Pack",
+            "A solution that recognizes characters in images",
+            "A solution that recommends products",
+            "A solution for semantic search",
+        ],
+        [
+            "Application",
+            "Applicable to standardized documents and receipts",
+            "Applicable to alternative product recommendations",
+            "Applicable to unstructured text data",
+        ],
+    ];
+    let mut spans = vec![title];
+    for (i, text) in headers.iter().enumerate() {
+        spans.push(span((100 + i * 200) as u32, 30, 90, text));
+    }
+    for (r, row) in rows.iter().enumerate() {
+        for (i, text) in row.iter().enumerate() {
+            let x = if i == 0 {
+                0
+            } else {
+                (100 + (i - 1) * 200) as u32
+            };
+            spans.push(span(x, 50 + r as u32 * 20, 90, text));
+        }
+    }
+    let md = annotate_headings(
+        "# AI Packs\n\n# OCR\n\n# Recommendation\n\n# Product semantic search\n\nBody",
+        &spans,
+    );
+    assert!(md.contains("# AI Packs"), "{md}");
+    assert!(!md.contains("# OCR"), "{md}");
+    assert!(!md.contains("# Recommendation"), "{md}");
+    assert!(!md.contains("# Product semantic search"), "{md}");
+}
+
+#[test]
 fn three_column_labels_on_a_large_title_page_are_headings() {
     let mut title = span(0, 0, 250, "Program overview");
     title.size = 22.;

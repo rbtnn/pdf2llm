@@ -761,6 +761,61 @@ fn column_heading_row(row: &[Span], base: f64) -> Option<Vec<String>> {
     Some(texts)
 }
 
+fn column_heading_is_table_header(groups: &[Vec<Span>], index: usize, base: f64) -> bool {
+    let Some(row) = groups.get(index) else {
+        return false;
+    };
+    let cells = split_cells(row, base);
+    if cells.len() != 3 {
+        return false;
+    }
+    let anchors = [cells[0][0].x, cells[1][0].x, cells[2][0].x];
+    let mut previous_y = row[0].y;
+    let mut aligned_rows = 0;
+    let mut saw_left_label = false;
+    for next in groups.iter().skip(index + 1).take(12) {
+        let gap = next[0].y - previous_y;
+        if gap > base * 10. {
+            break;
+        }
+        previous_y = next[0].y;
+        let next_cells = split_cells(next, base);
+        if next_cells.is_empty() {
+            continue;
+        }
+        if next_cells
+            .iter()
+            .any(|cell| cell[0].x < anchors[0] - base * 1.5)
+        {
+            saw_left_label = true;
+        }
+        let spacing = (anchors[1] - anchors[0])
+            .min(anchors[2] - anchors[1])
+            .max(base);
+        let mut aligned_columns = std::collections::BTreeSet::new();
+        for cell in &next_cells {
+            if let Some((column, anchor)) = anchors.iter().enumerate().min_by(|(_, a), (_, b)| {
+                (cell[0].x - **a)
+                    .abs()
+                    .partial_cmp(&(cell[0].x - **b).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }) {
+                if (cell[0].x - *anchor).abs() <= spacing * 0.45 {
+                    aligned_columns.insert(column);
+                }
+            }
+        }
+        let aligned = aligned_columns.len();
+        if aligned >= 2 {
+            aligned_rows += 1;
+            if saw_left_label && aligned_rows >= 2 {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let size = row_size(row);
     let mono = row.iter().all(|s| s.mono);
@@ -994,6 +1049,34 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 .find(|c| c.is_alphabetic())
                 .is_some_and(|c| c.is_lowercase())
     });
+    let parallel_labels: std::collections::BTreeSet<String> = groups
+        .iter()
+        .enumerate()
+        .filter_map(|(index, row)| {
+            let cells = split_cells(row, base);
+            if cells.len() < 3
+                || cells.iter().any(|cell| {
+                    let text = join(cell);
+                    text.split_whitespace().count() > 4
+                        || text.chars().count() > 60
+                        || text.ends_with(['.', ';', ','])
+                        || is_table_caption(&text)
+                        || toc_entry(&text)
+                })
+            {
+                return None;
+            }
+            let keys: Vec<String> = cells.iter().map(|cell| plain(&join(cell))).collect();
+            let heading_count = keys
+                .iter()
+                .filter(|key| headings.iter().any(|(candidate, _)| candidate == *key))
+                .count();
+            (heading_count >= 2 || column_heading_is_table_header(&groups, index, base))
+                .then_some(keys)
+        })
+        .flatten()
+        .collect();
+    headings.retain(|(key, _)| !parallel_labels.contains(key));
     let max_heading_size = groups
         .iter()
         .filter(|row| heading_level(row, base).is_some())
@@ -1011,11 +1094,14 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         .collect();
     let column_sets: Vec<Vec<String>> = groups
         .iter()
-        .filter_map(|row| {
+        .enumerate()
+        .filter_map(|(index, row)| {
             let size = row_size(row);
-            (size >= base * 0.9 && size < max_heading_size * 0.75)
-                .then(|| column_heading_row(row, base))
-                .flatten()
+            (size >= base * 0.9
+                && size < max_heading_size * 0.75
+                && !column_heading_is_table_header(&groups, index, base))
+            .then(|| column_heading_row(row, base))
+            .flatten()
         })
         .collect();
     let column_allowed: Option<std::collections::HashSet<String>> = if column_sets.len() == 1 {
@@ -1128,6 +1214,10 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     || toc_entry(title)
                     || page_number
                     || (suppress_small && !large_heading_keys.contains(&plain(title)))
+                    || (parallel_labels.contains(&plain(title))
+                        && !column_allowed
+                            .as_ref()
+                            .is_some_and(|allowed| allowed.contains(&plain(title))))
                     || column_allowed
                         .as_ref()
                         .is_some_and(|allowed| !allowed.contains(&plain(title)))
