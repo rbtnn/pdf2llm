@@ -32,6 +32,54 @@ fn table_caption_allows_column_anchors_with_empty_cells() {
 }
 
 #[test]
+fn numbered_heading_is_detected_without_a_font_size_jump() {
+    let mut heading = span(0, 0, 100, "3. RECOLLECTION OF NATIONAL INITIATIVES");
+    heading.size = 12.;
+    let mut body = vec![
+        span(0, 20, 100, "Body one"),
+        span(0, 30, 100, "Body two"),
+        span(0, 40, 100, "Body three"),
+    ];
+    for item in &mut body {
+        item.size = 10.;
+    }
+    let md = render(vec![heading].into_iter().chain(body).collect());
+    assert!(md.contains("# 3. RECOLLECTION OF NATIONAL INITIATIVES"));
+}
+
+#[test]
+fn sparse_header_table_keeps_empty_data_cells() {
+    let md = render(vec![
+        span(0, 0, 100, "Table 1 Results"),
+        span(0, 30, 80, "Added cation"),
+        span(160, 30, 150, "Settling rates"),
+        span(0, 45, 30, "K+"),
+        span(0, 60, 30, "Na+"),
+        span(0, 75, 30, "Ca2+"),
+    ]);
+    assert!(md.contains("| Added cation | Settling rates |"), "{md}");
+    assert!(md.contains("| K+ |  |"));
+}
+
+#[test]
+fn heading_used_as_first_table_row_is_lifted() {
+    let mut title = span(0, 0, 60, "6. ECO CIRCLE");
+    title.bold = true;
+    title.size = 18.;
+    let mut rest = span(70, 0, 120, "COMPETENCE FRAMEWORK");
+    rest.bold = true;
+    rest.size = 18.;
+    let md = annotate_headings(
+        "| 6. ECO CIRCLE | COMPETENCE FRAMEWORK |\n| --- | --- |\n| A | B |",
+        &[title, rest],
+    );
+    assert!(
+        md.starts_with("# 6. ECO CIRCLE COMPETENCE FRAMEWORK\n\n| A | B |\n| --- | --- |"),
+        "{md}"
+    );
+}
+
+#[test]
 fn larger_bold_run_is_recognized_beside_body_text() {
     let body = span(0, 0, 80, "Body");
     let mut heading = span(100, 0, 90, "Section heading");

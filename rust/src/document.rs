@@ -503,6 +503,127 @@ struct Cell {
     rowspan: u32,
 }
 
+fn compact_spatial_table(spatial: &str) -> bool {
+    let lines: Vec<&str> = spatial.lines().collect();
+    let mut cells = 0usize;
+    let mut short = 0usize;
+    let mut max_columns = 0usize;
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        if lines[i].trim_start().starts_with('|')
+            && lines[i + 1].trim_start().starts_with('|')
+            && lines[i + 1].contains("---")
+        {
+            i += 2;
+            let mut rows = 0;
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                let mut row_cells = 0;
+                for cell in lines[i].trim().trim_matches('|').split('|') {
+                    let text = cell.trim();
+                    if text.is_empty() {
+                        continue;
+                    }
+                    cells += 1;
+                    row_cells += 1;
+                    if text.split_whitespace().count() <= 3 {
+                        short += 1;
+                    }
+                }
+                max_columns = max_columns.max(row_cells);
+                if row_cells >= 2 {
+                    rows += 1;
+                }
+                i += 1;
+            }
+            if rows < 2 {
+                return false;
+            }
+        } else {
+            i += 1;
+        }
+    }
+    cells >= 4 && max_columns >= 3 && short * 10 >= cells * 9
+}
+
+fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
+    let lines: Vec<&str> = spatial.lines().collect();
+    let mut tables: Vec<(String, Vec<String>)> = Vec::new();
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        if lines[i].trim_start().starts_with('|')
+            && lines[i + 1].trim_start().starts_with('|')
+            && lines[i + 1].contains("---")
+        {
+            let start = i;
+            i += 2;
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                i += 1;
+            }
+            let block = lines[start..i].join("\n");
+            let mut keys = Vec::new();
+            for line in &lines[start..i] {
+                if line.contains("---") {
+                    continue;
+                }
+                let mut row = String::new();
+                for cell in line.trim().trim_matches('|').split('|') {
+                    let cell = cell.trim().replace("\\|", "|");
+                    let key = layout::plain(&cell);
+                    if key.is_empty() {
+                        continue;
+                    }
+                    keys.push(key.clone());
+                    row.push_str(&key);
+                }
+                if !row.is_empty() {
+                    keys.push(row);
+                }
+            }
+            keys.sort();
+            keys.dedup();
+            tables.push((block, keys));
+        } else {
+            i += 1;
+        }
+    }
+    if tables.is_empty() {
+        return markdown.to_owned();
+    }
+    let mut text = markdown.to_owned();
+    for (block, keys) in tables {
+        let mut out = Vec::new();
+        let mut inserted = false;
+        let mut removed = false;
+        for line in text.split('\n') {
+            let key = layout::plain(line);
+            if !key.is_empty() && keys.binary_search(&key).is_ok() {
+                removed = true;
+                if !inserted {
+                    out.push(String::new());
+                    out.push(block.clone());
+                    out.push(String::new());
+                    inserted = true;
+                }
+                continue;
+            }
+            out.push(line.to_owned());
+        }
+        if !inserted && !removed {
+            out.push(String::new());
+            out.push(block);
+        }
+        let mut clean: Vec<String> = Vec::new();
+        for line in out {
+            if line.is_empty() && clean.last().is_some_and(|s| s.is_empty()) {
+                continue;
+            }
+            clean.push(line);
+        }
+        text = clean.join("\n");
+    }
+    text.trim().to_owned()
+}
+
 fn table_data(doc: &PdfDocument, index: usize, markdown: &str) -> Vec<Vec<Vec<Cell>>> {
     let mut tables: Vec<_> = doc
         .extract_tables(index)
@@ -656,15 +777,17 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                 && !p.markdown.contains("<table"))
         {
             let spatial = layout::render(p.spans.clone());
-            if p.markdown.is_empty()
-                || spatial.lines().filter(|s| s.starts_with("| ")).count() >= 4
-                    && spatial.contains("| --- | --- | --- |")
-                    && spatial.chars().count() * 10 >= p.markdown.chars().count() * 9
-            {
+            if p.markdown.is_empty() {
                 p.markdown = spatial;
+            } else if (layout::has_table_caption(&p.spans) || compact_spatial_table(&spatial))
+                && spatial.lines().filter(|s| s.starts_with("| ")).count() >= 4
+                && spatial.contains("| --- |")
+            {
+                p.markdown = merge_spatial_tables(&p.markdown, &spatial);
             }
         }
         p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
+        p.markdown = p.markdown.replace("\\~", "~").replace("\\#", "#");
         if cfg.tables && cfg.json {
             p.tables = table_data(&doc, index, &p.markdown);
         }

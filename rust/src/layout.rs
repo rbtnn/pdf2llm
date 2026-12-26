@@ -187,6 +187,11 @@ fn is_table_caption(text: &str) -> bool {
         .next()
         .is_some_and(|c| c.is_ascii_digit())
 }
+pub fn has_table_caption(spans: &[Span]) -> bool {
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let groups = rows(spans.to_vec(), base);
+    groups.iter().any(|row| is_table_caption(&join(row)))
+}
 fn near_table_caption(block: &[&[Span]], captions: &[f64], base: f64) -> bool {
     let Some(first) = block.first().and_then(|r| r.first()) else {
         return false;
@@ -204,7 +209,7 @@ fn split_cells<'a>(row: &'a [Span], base: f64) -> Vec<&'a [Span]> {
     let mut cells = Vec::new();
     let mut start = 0;
     for i in 1..row.len() {
-        if row[i].x - row[i - 1].right > base * 0.8 {
+        if row[i].x - row[i - 1].right > base * 0.45 {
             cells.push(&row[start..i]);
             start = i;
         }
@@ -249,7 +254,7 @@ fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
             anchors.push(x);
         }
     }
-    if anchors.len() < 2 || anchors.len() > 30 {
+    if anchors.len() < 2 || anchors.len() > 4 {
         return None;
     }
     let n = anchors.len();
@@ -283,7 +288,7 @@ fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
         .iter()
         .filter(|s| s.split_whitespace().count() <= 3)
         .count();
-    if short * 10 < all.len() * 6 {
+    if short * 2 < all.len() {
         return None;
     }
     let mut prose = block.len() >= 4 && n <= 3;
@@ -338,14 +343,58 @@ fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
     }
     Some(result.join("\n"))
 }
-fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<String> {
-    gutter_structure(block, base).or_else(|| {
-        if allow_anchored {
-            anchored_structure(block, base)
-        } else {
-            None
+fn sparse_header_structure(block: &[&[Span]], base: f64) -> Option<String> {
+    if block.len() < 3 {
+        return None;
+    }
+    let header = split_cells(block[0], base);
+    if header.len() < 2 || header.iter().any(|c| c.is_empty()) {
+        return None;
+    }
+    let mut rows: Vec<Vec<String>> = vec![header.iter().map(|c| join(c)).collect()];
+    let x0 = header[0][0].x;
+    for row in &block[1..] {
+        let cells = split_cells(row, base);
+        if cells.len() != 1 || (cells[0][0].x - x0).abs() > base * 2. {
+            return None;
         }
-    })
+        let text = join(cells[0]);
+        if text.split_whitespace().count() > 3 {
+            return None;
+        }
+        let mut line = vec![text];
+        line.resize(header.len(), String::new());
+        rows.push(line);
+    }
+    let mut result = Vec::new();
+    for (i, row) in rows.iter().enumerate() {
+        let cells: Vec<_> = row
+            .iter()
+            .map(|s| s.replace('\\', "\\\\").replace('|', "\\|"))
+            .collect();
+        result.push(format!("| {} |", cells.join(" | ")));
+        if i == 0 {
+            result.push(format!("|{}", " --- |".repeat(header.len())));
+        }
+    }
+    Some(result.join("\n"))
+}
+fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<String> {
+    if let Some(result) = gutter_structure(block, base) {
+        if allow_anchored && !result.contains("| --- |") {
+            if let Some(table) = anchored_structure(block, base) {
+                if table.contains("| --- |") {
+                    return Some(table);
+                }
+            }
+        }
+        return Some(result);
+    }
+    if allow_anchored {
+        anchored_structure(block, base).or_else(|| sparse_header_structure(block, base))
+    } else {
+        None
+    }
 }
 fn separated(row: &[Span], base: f64) -> bool {
     row.windows(2).any(|p| p[1].x - p[0].right > base * 0.8)
@@ -412,14 +461,136 @@ fn flush(pending: &mut Vec<&[Span]>, chunks: &mut Vec<String>, base: f64, allow_
     }
     pending.clear();
 }
+fn numbered_heading(text: &str) -> bool {
+    let text = text.trim_start();
+    let mut chars = text.chars().peekable();
+    let mut digits = 0;
+    while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
+        chars.next();
+        digits += 1;
+    }
+    if digits == 0 || digits > 3 {
+        return false;
+    }
+    while chars.peek() == Some(&'.') {
+        chars.next();
+        let mut part = 0;
+        while chars.peek().is_some_and(|c| c.is_ascii_digit()) {
+            chars.next();
+            part += 1;
+        }
+        if part == 0 {
+            break;
+        }
+    }
+    while chars.peek().is_some_and(|c| c.is_whitespace()) {
+        chars.next();
+    }
+    chars.next().is_some_and(|c| c.is_alphabetic())
+}
+fn labelled_caption(text: &str) -> bool {
+    let text = text.trim_start();
+    for prefix in ["Table", "Figure", "Fig."] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            let rest = rest.trim_start();
+            if rest.chars().next().is_some_and(|c| c.is_ascii_digit()) {
+                return true;
+            }
+        }
+    }
+    false
+}
+fn toc_entry(text: &str) -> bool {
+    let text = text.trim_end();
+    let digits = text
+        .chars()
+        .rev()
+        .take_while(|c| c.is_ascii_digit())
+        .count();
+    digits > 0 && (text.contains("....") || text.contains('\u{2026}'))
+}
+fn only_emphasis(line: &str) -> bool {
+    let mut rest = line.trim();
+    if rest.is_empty() {
+        return false;
+    }
+    while !rest.is_empty() {
+        let delim = if rest.starts_with("***") {
+            "***"
+        } else if rest.starts_with("**") {
+            "**"
+        } else if rest.starts_with('*') {
+            "*"
+        } else {
+            return false;
+        };
+        let body = &rest[delim.len()..];
+        let Some(end) = body.find(delim) else {
+            return false;
+        };
+        if body[..end].trim().is_empty() {
+            return false;
+        }
+        rest = body[end + delim.len()..].trim_start();
+    }
+    true
+}
+fn unstyled(line: &str) -> String {
+    line.replace("***", "")
+        .replace("**", "")
+        .replace('*', "")
+        .trim()
+        .to_owned()
+}
+fn wrapped_heading(previous: &str, next: &str) -> bool {
+    if !previous.starts_with('#') || !next.starts_with('#') {
+        return false;
+    }
+    let last = previous
+        .trim_end()
+        .split_whitespace()
+        .last()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphabetic());
+    if !matches!(
+        last,
+        "of" | "and" | "the" | "for" | "to" | "in" | "on" | "with" | "or" | "a" | "an"
+    ) {
+        return false;
+    }
+    next.trim_start_matches('#')
+        .trim_start()
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_lowercase())
+}
+fn merge_wrapped_headings(lines: Vec<String>) -> String {
+    let mut out: Vec<String> = Vec::new();
+    for line in lines {
+        if let Some(previous) = out.last_mut() {
+            if wrapped_heading(previous, &line) {
+                previous.push(' ');
+                previous.push_str(line.trim_start_matches('#').trim_start());
+                continue;
+            }
+        }
+        out.push(line);
+    }
+    out.join("\n")
+}
 fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let size = row_size(row);
     let mono = row.iter().all(|s| s.mono);
     let bold = row.iter().all(|s| s.bold);
+    let text = join(row);
+    if labelled_caption(&text) || toc_entry(&text) {
+        return None;
+    }
+    let numbered = numbered_heading(&text) && size >= base * 1.05;
     if mono
         || row.len() > 12
-        || join(row).chars().count() > 120
-        || (size < base * 1.25 && !(size >= base * 0.98 && bold))
+        || text.chars().count() > 120
+        || (size < base * 1.25 && !(size >= base * 0.98 && bold) && !numbered)
     {
         return None;
     }
@@ -432,22 +603,69 @@ fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     })
 }
 
-fn plain(s: &str) -> String {
+pub(crate) fn plain(s: &str) -> String {
     s.chars()
         .filter(|c| !matches!(c, '*' | '_' | '`') && !c.is_whitespace())
         .collect()
 }
 
-fn append_heading_run(headings: &mut Vec<(String, String)>, run: &[&Span], nonbold_size: f64) {
-    if run.is_empty() || (nonbold_size > 0. && run.iter().any(|s| s.size < nonbold_size * 1.05)) {
+fn append_heading_run(
+    headings: &mut Vec<(String, String)>,
+    run: &[&Span],
+    nonbold_size: f64,
+    base: f64,
+) {
+    if run.is_empty() {
         return;
     }
     let copy: Vec<Span> = run.iter().map(|s| (*s).clone()).collect();
     let title = join(&copy);
+    let numbered = numbered_heading(&title) && run.iter().any(|s| s.size >= base * 0.98);
+    if nonbold_size > 0. && run.iter().any(|s| s.size < nonbold_size * 1.08) && !numbered {
+        return;
+    }
     let key = plain(&title);
     if key.len() >= 2 && title.chars().count() <= 120 && !headings.iter().any(|(k, _)| *k == key) {
         headings.push((key, title));
     }
+}
+
+fn lift_table_title(markdown: &str, headings: &[(String, String)]) -> String {
+    let lines: Vec<&str> = markdown.lines().collect();
+    let Some(start) = lines.iter().position(|line| !line.trim().is_empty()) else {
+        return markdown.to_owned();
+    };
+    if start + 2 >= lines.len()
+        || !lines[start].trim_start().starts_with('|')
+        || !lines[start + 1].contains("---")
+    {
+        return markdown.to_owned();
+    }
+    let key: String = lines[start]
+        .trim()
+        .trim_matches('|')
+        .split('|')
+        .map(plain)
+        .collect();
+    let Some((_, title)) = headings.iter().find(|(k, _)| *k == key) else {
+        return markdown.to_owned();
+    };
+    let separator = lines[start + 1].to_owned();
+    let mut out: Vec<String> = Vec::new();
+    for (i, line) in lines.iter().enumerate() {
+        if i == start {
+            out.push(format!("# {title}"));
+            out.push(String::new());
+        } else if i == start + 1 {
+            continue;
+        } else if i == start + 2 {
+            out.push((*line).to_owned());
+            out.push(separator.clone());
+        } else {
+            out.push((*line).to_owned());
+        }
+    }
+    out.join("\n")
 }
 
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
@@ -470,25 +688,71 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
             .fold(0., f64::max);
         let mut run: Vec<&Span> = Vec::new();
         for span in row {
-            if span.bold && span.size >= base * 1.05 {
+            if span.bold && span.size >= base * 1.08 {
                 run.push(span);
             } else {
-                append_heading_run(&mut headings, &run, nonbold_size);
+                append_heading_run(&mut headings, &run, nonbold_size, base);
                 run.clear();
             }
         }
-        append_heading_run(&mut headings, &run, nonbold_size);
+        append_heading_run(&mut headings, &run, nonbold_size, base);
+    }
+    for row in &groups {
+        let mut end = 0;
+        while end < row.len() && row[end].bold && row[end].size >= base * 0.98 {
+            end += 1;
+        }
+        if end > 0 && end < row.len() && row[end].x - row[end - 1].right > base * 0.8 {
+            let title = join(&row[..end]);
+            let key = plain(&title);
+            if numbered_heading(&title)
+                && title.chars().count() <= 120
+                && !headings.iter().any(|(k, _)| *k == key)
+            {
+                headings.push((key, title));
+            }
+        }
+    }
+    if headings.is_empty() {
+        for row in &groups {
+            let text = join(row);
+            let chars = text.chars().count();
+            let words = text.split_whitespace().count();
+            if row.first().is_some_and(|s| s.size >= base * 0.99)
+                && (4..=100).contains(&chars)
+                && (1..=12).contains(&words)
+                && text.chars().any(|c| c.is_alphabetic())
+                && !is_table_caption(&text)
+                && !text.trim_end().ends_with(['.', ';', ','])
+            {
+                headings.push((plain(&text), text));
+                break;
+            }
+        }
     }
     if headings.is_empty() {
         return markdown.to_owned();
     }
-    markdown
+    let markdown = lift_table_title(markdown, &headings);
+    let mut content_lines = 0usize;
+    let lines: Vec<String> = markdown
         .split('\n')
         .map(|line| {
             let trimmed = line.trim_start();
+            if !line.trim().is_empty() {
+                content_lines += 1;
+            }
             if trimmed.starts_with('#') {
                 line.to_owned()
             } else if !line.trim().is_empty() {
+                if content_lines == 1
+                    && only_emphasis(trimmed)
+                    && !labelled_caption(trimmed)
+                    && !toc_entry(trimmed)
+                    && trimmed.chars().count() <= 120
+                {
+                    return format!("# {}", unstyled(trimmed));
+                }
                 if let Some((_, title)) = headings.iter().find(|(key, _)| *key == plain(line)) {
                     return format!("# {title}");
                 }
@@ -514,8 +778,8 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 line.to_owned()
             }
         })
-        .collect::<Vec<_>>()
-        .join("\n")
+        .collect::<Vec<_>>();
+    merge_wrapped_headings(lines)
 }
 
 pub fn render(spans: Row) -> String {
