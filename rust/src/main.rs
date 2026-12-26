@@ -9,6 +9,7 @@ mod linework;
 mod linework_tests;
 mod ocr;
 mod strips;
+mod tables;
 #[cfg(test)]
 mod tests;
 mod variants;

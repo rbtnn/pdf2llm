@@ -545,6 +545,129 @@ fn compact_spatial_table(spatial: &str) -> bool {
     cells >= 4 && max_columns >= 3 && short * 10 >= cells * 9
 }
 
+fn pipe_table_key(line: &str) -> String {
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(layout::plain)
+        .collect()
+}
+
+fn find_pipe_table(lines: &[&str], key: &str) -> Option<(usize, usize)> {
+    let mut i = 0;
+    while i + 1 < lines.len() {
+        if lines[i].trim_start().starts_with('|')
+            && lines[i + 1].contains("---")
+            && pipe_table_key(lines[i]) == key
+        {
+            let start = i;
+            i += 2;
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                i += 1;
+            }
+            return Some((start, i));
+        }
+        i += 1;
+    }
+    None
+}
+
+fn vector_table_keys(table: &crate::tables::Table) -> Vec<String> {
+    let mut keys = Vec::new();
+    for row in &table.rows {
+        let mut combined = String::new();
+        for cell in row {
+            let key = layout::plain(&cell.text);
+            if key.is_empty() {
+                continue;
+            }
+            keys.push(key.clone());
+            combined.push_str(&key);
+        }
+        if !combined.is_empty() {
+            keys.push(combined);
+        }
+    }
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+fn apply_vector_tables(markdown: &str, tables: &[crate::tables::Table]) -> (String, bool) {
+    let mut text = markdown.to_owned();
+    let mut used = false;
+    for table in tables.iter().filter(|t| t.is_simple()) {
+        let Some(header) = table.rows.first() else {
+            continue;
+        };
+        let key: String = header.iter().map(|c| layout::plain(&c.text)).collect();
+        if key.is_empty() {
+            continue;
+        }
+        let lines: Vec<&str> = text.lines().collect();
+        if let Some((start, end)) = find_pipe_table(&lines, &key) {
+            let keys = vector_table_keys(table);
+            let rendered = table.markdown();
+            let mut out: Vec<String> = Vec::new();
+            let mut insert_at = None;
+            for (i, line) in lines.iter().enumerate() {
+                if i == start {
+                    insert_at = Some(out.len());
+                    continue;
+                }
+                if i >= start && i < end {
+                    continue;
+                }
+                let line_key = layout::plain(line);
+                if !line_key.is_empty()
+                    && (keys.binary_search(&line_key).is_ok()
+                        || segmented_by_keys(&line_key, &keys))
+                {
+                    continue;
+                }
+                out.push((*line).to_owned());
+            }
+            let at = insert_at.unwrap_or(out.len());
+            let replacement: Vec<String> = rendered.lines().map(str::to_owned).collect();
+            out.splice(at..at, replacement);
+            text = out.join("\n");
+            used = true;
+        } else if !text.contains("| ---") && !text.contains("|---") && !text.contains("<table") {
+            let merged = merge_spatial_tables(&text, &table.markdown());
+            if merged != text {
+                text = merged;
+                used = true;
+            }
+        }
+    }
+    (text, used)
+}
+
+fn segmented_by_keys(key: &str, keys: &[String]) -> bool {
+    let text: Vec<char> = key.chars().collect();
+    if text.len() < 4 {
+        return false;
+    }
+    let mut best = vec![u8::MAX; text.len() + 1];
+    best[0] = 0;
+    for start in 0..text.len() {
+        if best[start] == u8::MAX {
+            continue;
+        }
+        for k in keys {
+            let kc: Vec<char> = k.chars().collect();
+            if kc.len() < 2 || start + kc.len() > text.len() {
+                continue;
+            }
+            if text[start..start + kc.len()] == kc[..] {
+                let next = start + kc.len();
+                best[next] = best[next].min(best[start].saturating_add(1));
+            }
+        }
+    }
+    best[text.len()] != u8::MAX && best[text.len()] >= 2
+}
+
 fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
     let lines: Vec<&str> = spatial.lines().collect();
     let mut tables: Vec<(String, Vec<String>)> = Vec::new();
@@ -596,7 +719,9 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
         let mut removed = false;
         for line in text.split('\n') {
             let key = layout::plain(line);
-            if !key.is_empty() && keys.binary_search(&key).is_ok() {
+            if !key.is_empty()
+                && (keys.binary_search(&key).is_ok() || segmented_by_keys(&key, &keys))
+            {
                 removed = true;
                 if !inserted {
                     out.push(String::new());
@@ -786,10 +911,38 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                 p.markdown = merge_spatial_tables(&p.markdown, &spatial);
             }
         }
+        let vector_tables = if cfg.tables {
+            crate::tables::extract(&doc, index, y1 as f64, &p.spans)
+        } else {
+            Vec::new()
+        };
+        let (markdown, vector_used) = apply_vector_tables(&p.markdown, &vector_tables);
+        p.markdown = markdown;
         p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
         p.markdown = p.markdown.replace("\\~", "~").replace("\\#", "#");
         if cfg.tables && cfg.json {
-            p.tables = table_data(&doc, index, &p.markdown);
+            p.tables = if vector_used {
+                vector_tables
+                    .iter()
+                    .filter(|t| t.is_simple())
+                    .map(|t| {
+                        t.rows
+                            .iter()
+                            .map(|row| {
+                                row.iter()
+                                    .map(|cell| Cell {
+                                        text: cell.text.clone(),
+                                        colspan: cell.colspan,
+                                        rowspan: cell.rowspan,
+                                    })
+                                    .collect()
+                            })
+                            .collect()
+                    })
+                    .collect()
+            } else {
+                table_data(&doc, index, &p.markdown)
+            };
         }
         if let Some(alt) = descriptions.get_mut(index) {
             p.figure_alt = std::mem::take(alt);

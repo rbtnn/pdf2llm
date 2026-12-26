@@ -2,14 +2,14 @@
   "dev": {
     "split": "dev",
     "documents": 630,
-    "overall": 0.9514418976116805,
-    "nid": 0.9388107709531598,
-    "table_cell_f1": 0.9155149218818814,
-    "table_detection_precision": 0.8691860465116279,
-    "table_detection_recall": 0.8305555555555556,
-    "table_detection_f1": 0.8494318181818181,
-    "table_shape_accuracy": 0.9765886287625418,
-    "table_span_accuracy": 0.9031746031746032,
+    "overall": 0.9801278853860824,
+    "nid": 0.9530820688566598,
+    "table_cell_f1": 0.9873015873015873,
+    "table_detection_precision": 1.0,
+    "table_detection_recall": 0.9777777777777777,
+    "table_detection_f1": 0.9887640449438202,
+    "table_shape_accuracy": 1.0,
+    "table_span_accuracy": 0.9873015873015873,
     "heading_precision": 1.0,
     "heading_recall": 1.0,
     "heading_f1": 1.0,
@@ -33,9 +33,9 @@
       },
       "empty_cells": {
         "documents": 60,
-        "overall": 0.9443927777093577,
-        "nid": 0.9683635183132585,
-        "table_cell_f1": 0.8648148148148148,
+        "overall": 0.9914260354675398,
+        "nid": 0.9742781064026192,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "headings": {
@@ -54,9 +54,9 @@
       },
       "multiline_cells": {
         "documents": 60,
-        "overall": 0.6603058608722097,
-        "nid": 0.5994923843383557,
-        "table_cell_f1": 0.38142519827827304,
+        "overall": 0.9144754747452485,
+        "nid": 0.7434264242357455,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "negative_heading": {
@@ -92,14 +92,14 @@
   "validation": {
     "split": "validation",
     "documents": 210,
-    "overall": 0.9668192595265539,
-    "nid": 0.9594865837462169,
-    "table_cell_f1": 0.9409711948334448,
-    "table_detection_precision": 0.9217391304347826,
-    "table_detection_recall": 0.8833333333333333,
-    "table_detection_f1": 0.902127659574468,
-    "table_shape_accuracy": 0.9716981132075472,
-    "table_span_accuracy": 0.9333333333333333,
+    "overall": 0.9883371057103171,
+    "nid": 0.9697732218928559,
+    "table_cell_f1": 0.9952380952380953,
+    "table_detection_precision": 1.0,
+    "table_detection_recall": 0.9916666666666667,
+    "table_detection_f1": 0.99581589958159,
+    "table_shape_accuracy": 1.0,
+    "table_span_accuracy": 0.9952380952380953,
     "heading_precision": 1.0,
     "heading_recall": 1.0,
     "heading_f1": 1.0,
@@ -123,9 +123,9 @@
       },
       "empty_cells": {
         "documents": 20,
-        "overall": 0.9220356671060724,
-        "nid": 0.9661070013182174,
-        "table_cell_f1": 0.8,
+        "overall": 0.9925961064592521,
+        "nid": 0.9777883193777562,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "headings": {
@@ -144,9 +144,9 @@
       },
       "multiline_cells": {
         "documents": 20,
-        "overall": 0.804079176708593,
-        "nid": 0.7820399843746083,
-        "table_cell_f1": 0.6301975457511704,
+        "overall": 0.9594561222849263,
+        "nid": 0.8783683668547788,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "negative_heading": {
@@ -182,14 +182,14 @@
   "holdout": {
     "split": "holdout",
     "documents": 210,
-    "overall": 0.9397808473725989,
-    "nid": 0.9357155923961572,
-    "table_cell_f1": 0.8836269497216399,
-    "table_detection_precision": 0.8611111111111112,
-    "table_detection_recall": 0.775,
-    "table_detection_f1": 0.8157894736842106,
-    "table_shape_accuracy": 0.967741935483871,
-    "table_span_accuracy": 0.8714285714285714,
+    "overall": 0.977105890942999,
+    "nid": 0.955127196638521,
+    "table_cell_f1": 0.9761904761904762,
+    "table_detection_precision": 1.0,
+    "table_detection_recall": 0.9583333333333334,
+    "table_detection_f1": 0.9787234042553191,
+    "table_shape_accuracy": 1.0,
+    "table_span_accuracy": 0.9761904761904762,
     "heading_precision": 1.0,
     "heading_recall": 1.0,
     "heading_f1": 1.0,
@@ -213,9 +213,9 @@
       },
       "empty_cells": {
         "documents": 20,
-        "overall": 0.8597669774280501,
-        "nid": 0.9394019423851605,
-        "table_cell_f1": 0.6398989898989899,
+        "overall": 0.9922278915817406,
+        "nid": 0.9766836747452221,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "headings": {
@@ -234,9 +234,9 @@
       },
       "multiline_cells": {
         "documents": 20,
-        "overall": 0.6661800881989268,
-        "nid": 0.6103562824185519,
-        "table_cell_f1": 0.38818398217822836,
+        "overall": 0.9256321315344366,
+        "nid": 0.7768963946033096,
+        "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
       "negative_heading": {

@@ -40,13 +40,13 @@ reproducible metrics; they are not the official `opendataloader-bench` scores.
 
 ## Current baseline
 
-`baseline.md` records commit `9f0a782` measured on the generated corpus:
+`baseline.md` records the current ruled-table implementation measured on the generated corpus:
 
 | Split | Documents | Overall | NID | Table cell F1 | Heading F1 |
 |---|---:|---:|---:|---:|---:|
-| dev | 630 | 0.9514 | 0.9388 | 0.9155 | 1.0000 |
-| validation | 210 | 0.9668 | 0.9595 | 0.9410 | 1.0000 |
-| holdout | 210 | 0.9398 | 0.9357 | 0.8836 | 1.0000 |
+| dev | 630 | 0.9801 | 0.9531 | 0.9873 | 1.0000 |
+| validation | 210 | 0.9883 | 0.9698 | 0.9952 | 1.0000 |
+| holdout | 210 | 0.9771 | 0.9551 | 0.9762 | 1.0000 |
 
 The corpus is intentionally kept out of git because it contains generated PDFs
 and truth data. The generator and evaluator are committed so the measurement

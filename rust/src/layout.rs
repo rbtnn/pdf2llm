@@ -24,7 +24,7 @@ fn median(mut data: Vec<f64>) -> f64 {
 fn east_asian(c: char) -> bool {
     matches!(c,'\u{3000}'..='\u{30ff}'|'\u{3400}'..='\u{9fff}'|'\u{f900}'..='\u{faff}'|'\u{ff00}'..='\u{ffef}')
 }
-fn join(row: &[Span]) -> String {
+pub(crate) fn join(row: &[Span]) -> String {
     let mut out = String::new();
     for (i, s) in row.iter().enumerate() {
         if i > 0 {
