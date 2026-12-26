@@ -40,6 +40,21 @@ fn flattened_table_text_is_removed_after_the_rebuilt_table() {
 }
 
 #[test]
+fn small_nonbold_eyebrow_before_large_bold_heading_is_not_a_heading() {
+    let mut eyebrow = span(0, 0, 120, "Overview of product");
+    eyebrow.size = 11.;
+    let mut title = span(0, 20, 200, "Main title");
+    title.size = 17.;
+    title.bold = true;
+    let mut base = span(0, 60, 80, "body");
+    base.size = 5.;
+    let spans = vec![eyebrow, title, base.clone(), base.clone(), base];
+    let md = annotate_headings("# Overview of product\n\n# Main title\n\nbody", &spans);
+    assert!(!md.contains("# Overview of product"), "{md}");
+    assert!(md.contains("# Main title"), "{md}");
+}
+
+#[test]
 fn paired_chart_titles_join_their_continuation_lines() {
     let mut top = Vec::new();
     for (i, text) in [

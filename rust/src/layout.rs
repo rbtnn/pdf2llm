@@ -1461,6 +1461,20 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let has_large_heading = groups
         .iter()
         .any(|row| heading_level(row, base).is_some() && row_size(row) >= base * 1.5);
+    let eyebrow_headings: std::collections::BTreeSet<String> = groups
+        .windows(2)
+        .filter_map(|pair| {
+            let previous = &pair[0];
+            let next = &pair[1];
+            (heading_level(previous, base).is_some()
+                && heading_level(next, base).is_some()
+                && !previous.iter().any(|span| span.bold)
+                && next.iter().any(|span| span.bold)
+                && row_size(next) >= row_size(previous) * 1.4)
+                .then(|| plain(&join(previous)))
+        })
+        .collect();
+    headings.retain(|(key, _)| !eyebrow_headings.contains(key));
     headings.retain(|(_, title)| {
         title.chars().filter(|c| c.is_alphabetic()).count() >= 2
             && !title
@@ -1633,6 +1647,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 if labelled_caption(title)
                     || toc_entry(title)
                     || page_number
+                    || eyebrow_headings.contains(&plain(title))
                     || (suppress_small
                         && !large_heading_keys.contains(&plain(title))
                         && !column_allowed
