@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { deflateRawSync, deflateSync, crc32 } from 'node:zlib';
 import { createCanvas } from '@napi-rs/canvas';
 import { readFileSync } from 'node:fs';
-import { convertDrawio, convertImage, convertPdf } from '../site/lib/convert.js';
+import { convertDrawio, convertImage, convertPdf } from '../docs/site/lib/convert.js';
 import { createNodeEnv, loadDocument, pdfjs } from '../node/env-node.js';
-import { imagePlacements } from '../site/lib/pdftext.js';
+import { imagePlacements } from '../docs/site/lib/pdftext.js';
 
 const source = readFileSync(new URL('./architecture.drawio', import.meta.url), 'utf8');
 const bytes = (text) => new TextEncoder().encode(text);

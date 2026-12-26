@@ -1,17 +1,17 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createCanvas } from '@napi-rs/canvas';
-import { structurePage, removeRepeatedMargins, captionFor } from '../site/lib/layout.js';
-import { ruledTables } from '../site/lib/tables.js';
-import { rasterGeometry } from '../site/lib/bitmap-diagram.js';
-import { recoverGraph } from '../site/lib/graph.js';
-import { convertPdf } from '../site/lib/convert.js';
+import { structurePage, removeRepeatedMargins, captionFor } from '../docs/site/lib/layout.js';
+import { ruledTables } from '../docs/site/lib/tables.js';
+import { rasterGeometry } from '../docs/site/lib/bitmap-diagram.js';
+import { recoverGraph } from '../docs/site/lib/graph.js';
+import { convertPdf } from '../docs/site/lib/convert.js';
 import { vectorSample } from './sample-pdf.mjs';
 import { loadDocument, createNodeEnv } from '../node/env-node.js';
-import { projectIcon } from '../site/lib/analyze.js';
-import { describeTile } from '../site/lib/icon-features.js';
-import { rankTile } from '../site/lib/icons.js';
-import index from '../site/lib/icon-index.js';
+import { projectIcon } from '../docs/site/lib/analyze.js';
+import { describeTile } from '../docs/site/lib/icon-features.js';
+import { rankTile } from '../docs/site/lib/icons.js';
+import index from '../docs/site/lib/icon-index.js';
 
 const word = (x, y, text, width = 100, extra = {}) => ({
   x0: x,

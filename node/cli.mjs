@@ -11,8 +11,8 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { parseArgs } from 'node:util';
-import { inputKind, outputStem } from '../site/lib/input.js';
-import { convertPdf, convertDrawio, convertImage, buildDocument, parseOptions } from '../site/lib/convert.js';
+import { inputKind, outputStem } from '../docs/site/lib/input.js';
+import { convertPdf, convertDrawio, convertImage, buildDocument, parseOptions } from '../docs/site/lib/convert.js';
 import { createNodeEnv, loadDocument, terminateOcr, hasCanvas } from './env-node.js';
 
 const HELP = `pdf2llm — PDF を LLM が読める Markdown（本文 + 表 + 画像 OCR）に変換する

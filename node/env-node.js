@@ -1,14 +1,14 @@
 /**
  * Node 用アダプタ（CLI / テストから使う）。
- * コアの処理は site/lib にあるものをそのまま共有する。
+ * コアの処理は docs/site/lib にあるものをそのまま共有する。
  */
 
 import path from 'node:path';
-import { decodePicture } from '../site/lib/input.js';
+import { decodePicture } from '../docs/site/lib/input.js';
 import { DOMParser } from '@xmldom/xmldom';
 import { createRequire } from 'node:module';
-import { extractGeometry, extractWords as extractWordsShared, renderPageToCanvas, extractPageImages } from '../site/lib/pdftext.js';
-import { canvasFromPdfImage, hashCanvas, resizeCanvas } from '../site/lib/raster.js';
+import { extractGeometry, extractWords as extractWordsShared, renderPageToCanvas, extractPageImages } from '../docs/site/lib/pdftext.js';
+import { canvasFromPdfImage, hashCanvas, resizeCanvas } from '../docs/site/lib/raster.js';
 
 const require = createRequire(import.meta.url);
 
@@ -64,7 +64,7 @@ async function getOcrWorker(lang, logger) {
   if (!custom && langs.some((l) => !['jpn', 'eng'].includes(l))) {
     throw new Error('追加言語は PDF2LLM_TESSDATA に .traineddata.gz のディレクトリを指定してください');
   }
-  const langPath = custom ? path.resolve(custom) : path.join(import.meta.dirname, '../site/vendor/lang');
+  const langPath = custom ? path.resolve(custom) : path.join(import.meta.dirname, '../docs/site/vendor/lang');
   const { existsSync } = await import('node:fs');
   for (const code of langs) {
     if (!/^[a-zA-Z0-9_-]+$/.test(code) || !existsSync(path.join(langPath, `${code}.traineddata.gz`))) {

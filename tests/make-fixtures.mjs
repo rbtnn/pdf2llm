@@ -17,7 +17,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas';
 import { pdfjs, pdfjsAssetPaths } from '../node/env-node.js';
-import { renderPageToCanvas } from '../site/lib/pdftext.js';
+import { renderPageToCanvas } from '../docs/site/lib/pdftext.js';
 import { buildSamplePdf, imagesToPdf, buildTextAndImagePdf, vectorSample } from './sample-pdf.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { recoverGraph } from '../site/lib/graph.js';
+import { recoverGraph } from '../docs/site/lib/graph.js';
 
 const box = (l, t, r, b) => ({ bbox: [l, t, r, b] });
 const word = (text, x0, y0, x1, y1) => ({ text, x0, y0, x1, y1 });

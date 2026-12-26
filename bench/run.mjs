@@ -32,7 +32,7 @@ if (mode === 'rust') {
   const run = spawnSync('python3',[cli,'--ocr','never','-o',out('-raw'),inputs],{stdio:['ignore','ignore','inherit']});
   if (run.status !== 0) throw run.error || Error('Python conversion failed');
 } else {
-  const {convertPdf, buildDocument} = await import('../site/lib/convert.js');
+  const {convertPdf, buildDocument} = await import('../docs/site/lib/convert.js');
   const {createNodeEnv, loadDocument, terminateOcr} = await import('../node/env-node.js');
   const env = createNodeEnv({onWarn: msg => { warnings++; console.error(msg); }});
   const opts = {ocrMode:mode==='fast'?'never':'auto', diagrams:mode==='full',lang:'eng+jpn'};

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 /**
- * ブラウザ版（site/）の E2E テスト。
+ * ブラウザ版（docs/site/）の E2E テスト。
  *
  *   node tests/make-fixtures.mjs   # 先に自前サンプルを生成しておく
  *   node tests/browser-check.mjs
  *
- * site/ を静的サーバで配信し、headless Chromium で実際に PDF を投入して検証する。
+ * docs/site/ を静的サーバで配信し、headless Chromium で実際に PDF を投入して検証する。
  * テストデータは自前生成のサンプルだけを使う。
  * npm run prepare-site を済ませる。外部ネットワーク要求はテスト失敗。
  * 開発依存の playwright-core と環境にある Chromium を使用。
@@ -19,7 +19,7 @@ import { chromium } from 'playwright-core';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
-const siteDir = path.join(root, 'site');
+const siteDir = path.join(root, 'docs', 'site');
 const fixtures = path.join(here, 'fixtures');
 
 if (!fs.existsSync(path.join(fixtures, 'sample.pdf'))) {

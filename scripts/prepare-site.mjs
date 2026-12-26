@@ -3,8 +3,9 @@ import { cpSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 const root = fileURLToPath(new URL('../', import.meta.url));
+const siteRoot = path.join(root, 'docs', 'site');
 function copy(source, dest = source) {
-  const out = path.join(root, 'site/vendor', dest);
+  const out = path.join(siteRoot, 'vendor', dest);
   mkdirSync(path.dirname(out), { recursive: true });
   cpSync(path.join(root, 'node_modules', source), out, { recursive: true });
 }
@@ -36,12 +37,12 @@ for (const lang of ['jpn', 'eng']) {
   copy(`@tesseract.js-data/${lang}/4.0.0_best_int/${name}`, `lang/${name}`);
 }
 
-// GitHub Pages serves main / (root); the standalone site/ remains relocatable.
-const source = readFileSync(path.join(root, 'site/index.html'), 'utf8');
+// GitHub Pages serves main /docs; docs/site remains the standalone app directory.
+const source = readFileSync(path.join(siteRoot, 'index.html'), 'utf8');
 writeFileSync(
-  path.join(root, 'index.html'),
+  path.join(root, 'docs', 'index.html'),
   source.replace(
     '<head>',
-    '<head>\n    <!-- Generated from site/index.html by npm run prepare-site. -->\n    <base href="./site/" />',
+    '<head>\n    <!-- Generated from docs/site/index.html by npm run prepare-site. -->\n    <base href="./site/" />',
   ),
 );

@@ -2,7 +2,7 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { createNodeEnv, loadDocument, terminateOcr } from '../node/env-node.js';
-import { convertPdf } from '../site/lib/convert.js';
+import { convertPdf } from '../docs/site/lib/convert.js';
 
 if (!process.argv[2]) throw Error('Usage: node scripts/check-aws-sample.mjs /path/to/serverless.pdf');
 const data = new Uint8Array(readFileSync(process.argv[2]));

@@ -34,12 +34,12 @@ PDF・PNG・JPEG・draw.io の内容を、画像を扱えない AI にも渡せ�
 
 ### 外部ネットワークなしで使う
 
-公開ページを閲覧する場合、アプリや OCR データの読み込みには GitHub Pages への通信が必要です。完全に切り離すなら、あらかじめ [ソース ZIP](https://github.com/rbtnn/pdf2llm/archive/refs/heads/main.zip) を取得し、**展開した `site/` 一式**を端末にコピーしてください。`site/vendor/` も必要です。ブラウザ版では npm のインストールも CDN も不要です。
+公開ページを閲覧する場合、アプリや OCR データの読み込みには GitHub Pages への通信が必要です。完全に切り離すなら、あらかじめ [ソース ZIP](https://github.com/rbtnn/pdf2llm/archive/refs/heads/main.zip) を取得し、**展開した `docs/site/` 一式**を端末にコピーしてください。`docs/site/vendor/` も必要です。ブラウザ版では npm のインストールも CDN も不要です。
 
 リポジトリのルートで以下を実行し、`http://127.0.0.1:8000/` を開きます。
 
 ```sh
-python3 -m http.server 8000 --bind 127.0.0.1 -d site
+python3 -m http.server 8000 --bind 127.0.0.1 -d docs/site
 ```
 
 最新の Chromium 系ブラウザを推奨します。ES Modules と Worker を使うため `file://` で直接開く方法はサポートしません。ローカル配信中も PDF はサーバーにアップロードされません。
@@ -138,7 +138,7 @@ python3 pdf2llm.py --ocr never --pages 1-3 document.pdf
 npm ci
 npm test                          # 自作 PDF を生成し、単体・統合・Node CLI テストを実行
 CHROMIUM_PATH=/usr/bin/chromium npm run test:browser
-npm run prepare-site              # npm ci 時にも実行。静的資産とルートの HTML を再生成
+npm run prepare-site              # npm ci 時にも実行。静的資産と docs の HTML を再生成
 ```
 
-GitHub Pages は `main` の `/ (root)` から配信します。画面の変更は `site/index.html` に行い、`npm run prepare-site` でルートの `index.html` に反映します。公開するファイルに文書・`.env`・一時ファイルを含めないでください。依存更新時は `site/vendor/` とライセンスも更新・確認してください。
+GitHub Pages は `main` の `/docs` から配信します。画面の変更は `docs/site/index.html` に行い、`npm run prepare-site` で `docs/index.html` に反映します。公開するファイルに文書・`.env`・一時ファイルを含めないでください。依存更新時は `docs/site/vendor/` とライセンスも更新・確認してください。
