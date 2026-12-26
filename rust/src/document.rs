@@ -761,7 +761,7 @@ pub(crate) fn remove_caption_table_residue(text: &str, candidate: &str) -> Strin
             continue;
         }
         let key = layout::plain(line);
-        if key.chars().count() >= 12
+        if key.chars().count() >= 8
             && keys
                 .iter()
                 .any(|candidate_key| candidate_key.contains(&key))
