@@ -744,9 +744,46 @@ fn overlap_count(a: &[String], b: &[String]) -> usize {
     a.iter().filter(|x| b.contains(x)).count()
 }
 
+pub(crate) fn remove_caption_table_residue(text: &str, candidate: &str) -> String {
+    let keys = md_candidate_keys(candidate);
+    let mut out = Vec::new();
+    let mut in_table = false;
+    for line in text.split('\n') {
+        let trimmed = line.trim_start();
+        if in_table && trimmed.starts_with('|') {
+            out.push(line.to_owned());
+            continue;
+        }
+        in_table = false;
+        if trimmed.starts_with('|') {
+            in_table = true;
+            out.push(line.to_owned());
+            continue;
+        }
+        let key = layout::plain(line);
+        if key.chars().count() >= 12
+            && keys
+                .iter()
+                .any(|candidate_key| candidate_key.contains(&key))
+        {
+            continue;
+        }
+        out.push(line.to_owned());
+    }
+    let mut clean: Vec<String> = Vec::new();
+    for line in out {
+        if line.is_empty() && clean.last().is_some_and(|s| s.is_empty()) {
+            continue;
+        }
+        clean.push(line);
+    }
+    clean.join("\n").trim().to_owned()
+}
+
 fn apply_caption_tables(markdown: &str, candidates: &[String]) -> String {
     let mut text = markdown.to_owned();
     for candidate in candidates {
+        let before = text.clone();
         let cells = md_candidate_cells(candidate);
         if cells.is_empty() {
             continue;
@@ -791,6 +828,9 @@ fn apply_caption_tables(markdown: &str, candidates: &[String]) -> String {
             if merged != text {
                 text = merged;
             }
+        }
+        if text != before {
+            text = remove_caption_table_residue(&text, candidate);
         }
     }
     text

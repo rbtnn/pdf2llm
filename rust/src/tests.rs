@@ -1,5 +1,5 @@
 use super::{
-    document::{merge_wrapped_md_tables, Config},
+    document::{merge_wrapped_md_tables, remove_caption_table_residue, Config},
     drawio,
     graph::{Geometry, Node},
     layout::{
@@ -25,6 +25,16 @@ fn wrapped_table_rows_merge_only_when_all_columns_continue() {
     );
     assert!(md.contains("| one and three | two and four |"), "{md}");
     assert!(md.contains("| Next | Row |"));
+}
+
+#[test]
+fn flattened_table_text_is_removed_after_the_rebuilt_table() {
+    let table = "| A | B |\n| --- | --- |\n| alphabetical token | gamma delta |";
+    let md = format!("Title\n\n{table}\n\n**alphabetical**\n\n**token** gamma delta\n\nOther body");
+    let cleaned = remove_caption_table_residue(&md, table);
+    assert!(cleaned.contains(table));
+    assert!(!cleaned.contains("**alphabetical**"));
+    assert!(cleaned.contains("Other body"));
 }
 
 #[test]
