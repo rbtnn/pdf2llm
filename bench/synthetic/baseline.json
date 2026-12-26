@@ -2,7 +2,7 @@
   "dev": {
     "split": "dev",
     "documents": 750,
-    "overall": 0.9864920661615302,
+    "overall": 0.9889163085857725,
     "nid": 0.9694155924239842,
     "table_cell_f1": 0.9973333333333333,
     "table_detection_precision": 1.0,
@@ -11,9 +11,9 @@
     "table_shape_accuracy": 1.0,
     "table_span_accuracy": 0.9973333333333333,
     "heading_precision": 1.0,
-    "heading_recall": 0.9555555555555556,
-    "heading_f1": 0.9772727272727273,
-    "heading_level_accuracy": 0.7674418604651163,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 0.7777777777777778,
     "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
@@ -40,10 +40,10 @@
       },
       "hard_headings": {
         "documents": 60,
-        "overall": 0.9693690679283122,
+        "overall": 0.9996720982313426,
         "nid": 0.9990162946940274,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.9090909090909091
+        "heading_f1": 1.0
       },
       "hard_negative_heading": {
         "documents": 60,
@@ -106,7 +106,7 @@
   "validation": {
     "split": "validation",
     "documents": 250,
-    "overall": 0.9913209093011023,
+    "overall": 0.9937451517253446,
     "nid": 0.9812354551760339,
     "table_cell_f1": 1.0,
     "table_detection_precision": 1.0,
@@ -115,9 +115,9 @@
     "table_shape_accuracy": 1.0,
     "table_span_accuracy": 1.0,
     "heading_precision": 1.0,
-    "heading_recall": 0.9568965517241379,
-    "heading_f1": 0.9779735682819383,
-    "heading_level_accuracy": 0.7747747747747747,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 0.7844827586206896,
     "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
@@ -144,10 +144,10 @@
       },
       "hard_headings": {
         "documents": 20,
-        "overall": 0.9693703320669173,
+        "overall": 0.9996733623699475,
         "nid": 0.9990200871098427,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.909090909090909
+        "heading_f1": 1.0
       },
       "hard_negative_heading": {
         "documents": 20,
@@ -210,7 +210,7 @@
   "holdout": {
     "split": "holdout",
     "documents": 250,
-    "overall": 0.9852885479485365,
+    "overall": 0.9877127903727788,
     "nid": 0.9711383711183366,
     "table_cell_f1": 0.992,
     "table_detection_precision": 1.0,
@@ -219,9 +219,9 @@
     "table_shape_accuracy": 1.0,
     "table_span_accuracy": 0.992,
     "heading_precision": 1.0,
-    "heading_recall": 0.956140350877193,
-    "heading_f1": 0.9775784753363228,
-    "heading_level_accuracy": 0.7706422018348624,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 0.7807017543859649,
     "number_precision": 1.0,
     "number_recall": 1.0,
     "categories": {
@@ -248,10 +248,10 @@
       },
       "hard_headings": {
         "documents": 20,
-        "overall": 0.9693712892337002,
+        "overall": 0.9996743195367305,
         "nid": 0.9990229586101916,
         "table_cell_f1": 1.0,
-        "heading_f1": 0.909090909090909
+        "heading_f1": 1.0
       },
       "hard_negative_heading": {
         "documents": 20,

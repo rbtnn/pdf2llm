@@ -60,6 +60,18 @@ fn wrapped_heading_lines_join_across_blank_lines() {
 }
 
 #[test]
+fn plain_first_line_title_before_a_heading_is_detected() {
+    let title = span(0, 0, 80, "Field Guide 0");
+    let mut heading = span(0, 20, 100, "1. Scope and purpose 0");
+    heading.bold = true;
+    let md = annotate_headings(
+        "Field Guide 0\n\n**1. Scope and purpose 0**\n\nBody text",
+        &[title, heading],
+    );
+    assert!(md.starts_with("# Field Guide 0"), "{md}");
+}
+
+#[test]
 fn dense_small_bold_labels_are_not_all_headings() {
     let mut spans = vec![];
     let mut title = span(0, 0, 180, "Page title");

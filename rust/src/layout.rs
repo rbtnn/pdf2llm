@@ -870,6 +870,37 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
             }
         }
     }
+    if let Some((index, row)) = groups
+        .iter()
+        .enumerate()
+        .find(|(_, row)| !join(row).trim().is_empty())
+    {
+        let text = join(row);
+        let chars = text.chars().count();
+        let words = text.split_whitespace().count();
+        let key = plain(&text);
+        let first_alpha = text.chars().find(|c| c.is_alphabetic());
+        let has_lower = text.chars().any(|c| c.is_lowercase());
+        let first = row.first().map(|s| s.size).unwrap_or(0.);
+        if first >= base * 0.99
+            && first <= base * 1.02
+            && first_alpha.is_some_and(|c| c.is_uppercase())
+            && has_lower
+            && (4..=80).contains(&chars)
+            && (1..=12).contains(&words)
+            && !text.chars().next().is_some_and(|c| c.is_ascii_digit())
+            && !is_table_caption(&text)
+            && !labelled_caption(&text)
+            && !toc_entry(&text)
+            && !text.trim_end().ends_with(['.', ';', ','])
+            && groups
+                .get(index + 1)
+                .is_some_and(|next| heading_level(next, base).is_some())
+            && !headings.iter().any(|(k, _)| *k == key)
+        {
+            headings.push((key, text));
+        }
+    }
     if headings.is_empty() {
         for row in &groups {
             let text = join(row);
