@@ -1072,6 +1072,22 @@ fn lift_table_title(markdown: &str, headings: &[(String, String)]) -> String {
     out.join("\n")
 }
 
+fn toc_page_number(text: &str) -> bool {
+    let Some(last) = text.split_whitespace().last() else {
+        return false;
+    };
+    let last = last.trim_matches(|c: char| !c.is_alphanumeric());
+    !last.is_empty()
+        && (last.chars().all(|c| c.is_ascii_digit())
+            || (last.len() <= 5
+                && last.chars().all(|c| {
+                    matches!(
+                        c.to_ascii_lowercase(),
+                        'i' | 'v' | 'x' | 'l' | 'c' | 'd' | 'm'
+                    )
+                })))
+}
+
 fn trailing_page_number(text: &str) -> bool {
     let text = text.trim_end();
     let digits = text
@@ -1486,6 +1502,21 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
             (ordinary || page_header).then(|| plain(&previous_text))
         })
         .collect();
+    let toc_page = markdown
+        .lines()
+        .filter(|line| toc_page_number(line))
+        .count()
+        >= 5
+        && markdown.lines().any(|line| {
+            let key = plain(line.trim_start_matches('#')).to_lowercase();
+            key == "contents" || key == "tableofcontents"
+        });
+    if toc_page {
+        headings.retain(|(_, title)| {
+            let key = plain(title).to_lowercase();
+            key == "contents" || key == "tableofcontents"
+        });
+    }
     headings.retain(|(key, _)| !eyebrow_headings.contains(key));
     headings.retain(|(_, title)| {
         title.chars().filter(|c| c.is_alphabetic()).count() >= 2
@@ -1657,9 +1688,14 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     && title
                         .chars()
                         .all(|c| c.is_ascii_digit() || c.is_whitespace());
+                let toc_title = matches!(
+                    plain(title).to_lowercase().as_str(),
+                    "contents" | "tableofcontents"
+                );
                 if labelled_caption(title)
                     || toc_entry(title)
                     || page_number
+                    || (toc_page && !toc_title)
                     || eyebrow_headings.contains(&plain(title))
                     || (suppress_small
                         && !large_heading_keys.contains(&plain(title))

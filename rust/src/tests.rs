@@ -40,6 +40,17 @@ fn flattened_table_text_is_removed_after_the_rebuilt_table() {
 }
 
 #[test]
+fn non_contents_headings_on_a_toc_page_are_demoted() {
+    let md = annotate_headings(
+        "# Contents\n\nIntroduction 1\n\nPart One 2\n\nSection A 3\n\nSection B 4\n\nSection C 5\n\n# Part I. Chapter One\n\nBody",
+        &[span(0, 0, 100, "Body")],
+    );
+    assert!(md.contains("# Contents"), "{md}");
+    assert!(!md.contains("# Part I. Chapter One"), "{md}");
+    assert!(md.contains("Part I. Chapter One"), "{md}");
+}
+
+#[test]
 fn uppercase_digit_page_header_before_larger_title_is_dropped() {
     let mut header = span(0, 0, 250, "MOHAVE COMMUNITY COLLEGE BIO181");
     header.size = 14.;
