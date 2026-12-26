@@ -765,6 +765,21 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         }
         append_heading_run(&mut headings, &run, nonbold_size, base);
     }
+    let small_suspects: std::collections::HashSet<String> = groups
+        .iter()
+        .filter(|row| {
+            let size = row_size(row);
+            heading_level(row, base).is_some() && row.iter().all(|s| s.bold) && size < base * 1.3
+        })
+        .map(|row| plain(&join(row)))
+        .collect();
+    let has_large_heading = groups
+        .iter()
+        .any(|row| heading_level(row, base).is_some() && row_size(row) >= base * 1.5);
+    let suppress_small = has_large_heading && small_suspects.len() >= 8;
+    if suppress_small {
+        headings.retain(|(key, _)| !small_suspects.contains(key));
+    }
     for row in &groups {
         let mut end = 0;
         while end < row.len() && row[end].bold && row[end].size >= base * 0.98 {
@@ -816,7 +831,11 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     && title
                         .chars()
                         .all(|c| c.is_ascii_digit() || c.is_whitespace());
-                if labelled_caption(title) || toc_entry(title) || page_number {
+                if labelled_caption(title)
+                    || toc_entry(title)
+                    || page_number
+                    || (suppress_small && small_suspects.contains(&plain(title)))
+                {
                     title.to_owned()
                 } else {
                     line.to_owned()

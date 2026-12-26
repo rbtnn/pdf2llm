@@ -51,6 +51,31 @@ fn wrapped_heading_lines_join_across_blank_lines() {
 }
 
 #[test]
+fn dense_small_bold_labels_are_not_all_headings() {
+    let mut spans = vec![];
+    let mut title = span(0, 0, 180, "Page title");
+    title.size = 20.;
+    title.bold = true;
+    spans.push(title);
+    let mut markdown = "# Page title\n\n".to_string();
+    for i in 0..8 {
+        let mut item = span(0, 30 + i * 15, 100, &format!("Small label {i}"));
+        item.bold = true;
+        spans.push(item);
+        markdown.push_str(&format!("**Small label {i}**\n\n"));
+    }
+    spans.push(span(
+        0,
+        180,
+        200,
+        "This is the ordinary body paragraph for the page.",
+    ));
+    let md = annotate_headings(&markdown, &spans);
+    assert!(md.contains("# Page title"));
+    assert!(!md.contains("# Small label 0"), "{md}");
+}
+
+#[test]
 fn caption_and_page_number_headings_are_demoted() {
     let md = annotate_headings(
         "# Figure 6.1.1: Survey results\n\n# 23\n\n# Real heading\n\nBody",
