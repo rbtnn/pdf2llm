@@ -221,23 +221,6 @@ fn cell_text(cell: &[&Span]) -> String {
     let copy: Vec<Span> = cell.iter().map(|s| (*s).clone()).collect();
     join(&copy)
 }
-fn continued_cells(previous: &[String], next: &[String]) -> bool {
-    previous.iter().zip(next).any(|(a, b)| {
-        let a = a.trim_end();
-        let b = b.trim_start();
-        if a.is_empty() || b.is_empty() || a.ends_with(['.', '?', '!']) {
-            return false;
-        }
-        let last_word = a.split_whitespace().last().unwrap_or("");
-        let lower = last_word.chars().next().is_some_and(|c| c.is_lowercase());
-        let punct = a.ends_with([',', ';', '/', '-']);
-        (lower || punct)
-            && b.chars()
-                .next()
-                .is_some_and(|c| c.is_alphabetic() || c.is_ascii_digit())
-    })
-}
-
 fn merge_wrapped_rows(mut rows: Vec<Vec<String>>, ys: Vec<f64>, base: f64) -> Vec<Vec<String>> {
     if rows.len() < 2 {
         return rows;
@@ -246,7 +229,7 @@ fn merge_wrapped_rows(mut rows: Vec<Vec<String>>, ys: Vec<f64>, base: f64) -> Ve
     let mut last_y: Vec<f64> = Vec::new();
     for (row, y) in rows.drain(..).zip(ys) {
         if let (Some(previous), Some(&py)) = (merged.last_mut(), last_y.last()) {
-            if y - py < base * 1.35 && continued_cells(previous, &row) {
+            if y - py < base * 1.35 {
                 for (dst, src) in previous.iter_mut().zip(row) {
                     if !src.trim().is_empty() {
                         if !dst.is_empty() {
