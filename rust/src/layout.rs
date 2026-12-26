@@ -987,6 +987,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let has_large_heading = groups
         .iter()
         .any(|row| heading_level(row, base).is_some() && row_size(row) >= base * 1.5);
+    headings.retain(|(_, title)| title.chars().filter(|c| c.is_alphabetic()).count() >= 2);
     let max_heading_size = groups
         .iter()
         .filter(|row| heading_level(row, base).is_some())

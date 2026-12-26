@@ -247,6 +247,14 @@ fn plain_first_line_title_before_a_heading_is_detected() {
 }
 
 #[test]
+fn numeric_chart_labels_are_not_headings() {
+    let mut label = span(0, 0, 80, "0.03");
+    label.size = 22.;
+    let md = annotate_headings("0.03", &[label]);
+    assert!(!md.lines().any(|line| line.starts_with('#')), "{md}");
+}
+
+#[test]
 fn three_column_labels_on_a_large_title_page_are_headings() {
     let mut title = span(0, 0, 250, "Program overview");
     title.size = 22.;
