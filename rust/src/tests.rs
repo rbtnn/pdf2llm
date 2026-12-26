@@ -1,5 +1,5 @@
 use super::{
-    document::Config,
+    document::{merge_wrapped_md_tables, Config},
     drawio,
     graph::{Geometry, Node},
     layout::{annotate_headings, merge_wrapped_headings, normalize_text, render, Span},
@@ -16,6 +16,15 @@ fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
         confidence: None,
     }
 }
+#[test]
+fn wrapped_table_rows_merge_only_when_all_columns_continue() {
+    let md = merge_wrapped_md_tables(
+        "| A | B |\n| --- | --- |\n| one and | two and |\n| three | four |\n| Next | Row |",
+    );
+    assert!(md.contains("| one and three | two and four |"), "{md}");
+    assert!(md.contains("| Next | Row |"));
+}
+
 #[test]
 fn table_caption_allows_column_anchors_with_empty_cells() {
     let md = render(vec![

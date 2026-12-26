@@ -753,6 +753,124 @@ fn merge_spatial_tables(markdown: &str, spatial: &str) -> String {
     text.trim().to_owned()
 }
 
+fn continuation_cell(previous: &str, next: &str) -> bool {
+    let a = previous.trim_end_matches(['*', '_']).trim_end();
+    let b = next.trim_start_matches(['*', '_']).trim_start();
+    if a.is_empty() || b.is_empty() || a.ends_with(['.', '?', '!']) {
+        return false;
+    }
+    let last = a.split_whitespace().last().unwrap_or("");
+    let next_first = b.chars().next();
+    let next_lower = next_first.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit());
+    let next_word = next_first.is_some_and(|c| c.is_alphabetic() || c.is_ascii_digit());
+    (last.chars().next().is_some_and(|c| c.is_lowercase()) && next_lower)
+        || (a.ends_with([',', ';', '/', '-']) && next_word)
+}
+
+fn tables_rows_continue(previous: &[String], next: &[String]) -> bool {
+    let mut pairs = 0;
+    for (a, b) in previous.iter().zip(next) {
+        if a.trim().is_empty() || b.trim().is_empty() {
+            continue;
+        }
+        if !continuation_cell(a, b) {
+            return false;
+        }
+        pairs += 1;
+    }
+    pairs >= 2
+}
+
+fn merge_text_rows(mut rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
+    let mut out: Vec<Vec<String>> = Vec::new();
+    for row in rows.drain(..) {
+        if let Some(previous) = out.last_mut() {
+            if tables_rows_continue(previous, &row) {
+                for (dst, src) in previous.iter_mut().zip(row) {
+                    if !src.trim().is_empty() {
+                        if !dst.is_empty() {
+                            dst.push(' ');
+                        }
+                        dst.push_str(src.trim());
+                    }
+                }
+                continue;
+            }
+        }
+        out.push(row);
+    }
+    out
+}
+
+pub(crate) fn merge_wrapped_md_tables(markdown: &str) -> String {
+    let lines: Vec<&str> = markdown.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < lines.len() {
+        if i + 1 < lines.len()
+            && lines[i].trim_start().starts_with('|')
+            && lines[i + 1].contains("---")
+        {
+            out.push(lines[i].to_owned());
+            out.push(lines[i + 1].to_owned());
+            i += 2;
+            let mut rows = Vec::new();
+            while i < lines.len() && lines[i].trim_start().starts_with('|') {
+                rows.push(
+                    lines[i]
+                        .trim()
+                        .trim_matches('|')
+                        .split('|')
+                        .map(|s| s.trim().to_owned())
+                        .collect::<Vec<_>>(),
+                );
+                i += 1;
+            }
+            for row in merge_text_rows(rows) {
+                out.push(format!("| {} |", row.join(" | ")));
+            }
+        } else {
+            out.push(lines[i].to_owned());
+            i += 1;
+        }
+    }
+    out.join("\n")
+}
+
+fn merge_table_data(tables: Vec<Vec<Vec<Cell>>>) -> Vec<Vec<Vec<Cell>>> {
+    tables
+        .into_iter()
+        .map(|table| {
+            let mut out: Vec<Vec<Cell>> = Vec::new();
+            for row in table {
+                let simple = row.iter().all(|c| c.colspan == 1 && c.rowspan == 1);
+                let merge = simple
+                    && out.last().is_some_and(|previous| {
+                        tables_rows_continue(
+                            &previous.iter().map(|c| c.text.clone()).collect::<Vec<_>>(),
+                            &row.iter().map(|c| c.text.clone()).collect::<Vec<_>>(),
+                        )
+                    });
+                if merge {
+                    if let Some(previous) = out.last_mut() {
+                        for (dst, src) in previous.iter_mut().zip(row) {
+                            if !src.text.trim().is_empty() {
+                                if !dst.text.is_empty() {
+                                    dst.text.push(' ');
+                                }
+                                dst.text.push_str(src.text.trim());
+                            }
+                        }
+                        continue;
+                    }
+                }
+                out.push(row);
+            }
+            out
+        })
+        .collect()
+}
+
 fn table_data(doc: &PdfDocument, index: usize, markdown: &str) -> Vec<Vec<Vec<Cell>>> {
     let mut tables: Vec<_> = doc
         .extract_tables(index)
@@ -929,6 +1047,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             .replace("\\#", "#")
             .replace("\\*", "*")
             .replace("\\_", "_");
+        p.markdown = merge_wrapped_md_tables(&p.markdown);
         if cfg.tables && cfg.json {
             p.tables = if vector_used {
                 vector_tables
@@ -951,6 +1070,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             } else {
                 table_data(&doc, index, &p.markdown)
             };
+            p.tables = merge_table_data(p.tables);
         }
         if let Some(alt) = descriptions.get_mut(index) {
             p.figure_alt = std::mem::take(alt);

@@ -27,6 +27,7 @@ COUNTS = {
     "empty_cells": 100,
     "multiline_cells": 100,
     "span_cells": 100,
+    "borderless_multiline": 100,
     "headings": 150,
     "columns": 100,
     "japanese": 100,
@@ -41,6 +42,7 @@ TABLE_CATEGORIES = {
     "empty_cells",
     "multiline_cells",
     "span_cells",
+    "borderless_multiline",
 }
 JP = "NotoSansJP"
 
@@ -154,7 +156,7 @@ def make_table_story(styles_, idx: int, category: str):
             for c in range(ncols):
                 if category == "empty_cells" and rng.random() < 0.38:
                     value = ""
-                elif category == "multiline_cells":
+                elif category in {"multiline_cells", "borderless_multiline"}:
                     value = f"Item {r + 1}-{c + 1} description with several words and value {idx + r * 10 + c}"
                 else:
                     value = f"Item {r + 1}-{c + 1} value {idx + r * 10 + c}"
@@ -162,7 +164,7 @@ def make_table_story(styles_, idx: int, category: str):
             data.append(row)
         truth_rows = [[cell_record(v) for v in row] for row in data]
         cell_objs = data
-        if category == "multiline_cells":
+        if category in {"multiline_cells", "borderless_multiline"}:
             cell_objs = [
                 [para(v, styles_["cell"]) if v else "" for v in row]
                 for row in data
@@ -175,7 +177,7 @@ def make_table_story(styles_, idx: int, category: str):
     for w in weights:
         widths.append(available * w / sum(weights))
     table = Table(cell_objs, colWidths=widths, repeatRows=1)
-    ruled = category not in {"borderless_table"}
+    ruled = category not in {"borderless_table", "borderless_multiline"}
     # Reportlab expects TableStyle SPAN commands as tuples.
     style_spans = []
     if category == "span_cells":
