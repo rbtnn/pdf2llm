@@ -46,7 +46,7 @@ fn rows(mut spans: Row, base: f64) -> Vec<Row> {
     let mut result: Vec<Row> = Vec::new();
     for s in spans {
         if let Some(r) = result.last_mut() {
-            if (s.y - r[0].y).abs() <= 0.42 * base {
+            if (s.y - r[0].y).abs() <= 0.30 * base {
                 r.push(s);
                 continue;
             }

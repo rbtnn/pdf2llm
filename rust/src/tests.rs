@@ -25,6 +25,17 @@ fn body_size_bold_line_is_a_heading() {
 }
 
 #[test]
+fn heading_does_not_absorb_the_next_baseline() {
+    let mut heading = span(0, 0, 100, "Heading");
+    heading.bold = true;
+    heading.size = 12.;
+    let mut body = span(0, 5, 100, "Body");
+    body.size = 11.;
+    let md = render(vec![heading, body]);
+    assert!(md.starts_with("### Heading\n\nBody"));
+}
+
+#[test]
 fn bold_markdown_lines_are_normalized_to_headings() {
     let mut heading = span(0, 0, 100, "Section heading");
     heading.bold = true;
