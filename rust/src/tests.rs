@@ -75,6 +75,18 @@ fn reordered_numeric_table_residue_is_removed() {
 }
 
 #[test]
+fn reordered_text_table_residue_is_removed() {
+    let table = "| Topic | Detail |\n| --- | --- |\n| copyright | creative protected work |\n| license | sharing permitted content |";
+    let md = format!(
+        "{table}\n\n**creative protected work** sharing permitted content copyright\n\nOther body"
+    );
+    let cleaned = remove_caption_table_residue(&md, table);
+    assert!(cleaned.contains(table));
+    assert!(!cleaned.contains("**creative protected work**"));
+    assert!(cleaned.contains("Other body"));
+}
+
+#[test]
 fn multiline_cells_are_rebuilt_from_column_anchors() {
     let mut spans = Vec::new();
     for (i, text) in ["Stage", "Function", "Explanation", "Benefit"]

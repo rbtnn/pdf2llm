@@ -789,12 +789,17 @@ pub(crate) fn remove_caption_table_residue(text: &str, candidate: &str) -> Strin
             .split_whitespace()
             .filter_map(|word| token(word))
             .collect();
-        if numeric_vocabulary
-            && tokens.len() >= 3
-            && tokens
-                .iter()
-                .any(|word| word.chars().any(|c| c.is_ascii_digit()))
-            && tokens.iter().all(|word| vocabulary.contains(word))
+        let known = tokens.iter().all(|word| vocabulary.contains(word));
+        let numeric_line = tokens
+            .iter()
+            .any(|word| word.chars().any(|c| c.is_ascii_digit()));
+        let distinctive = tokens
+            .iter()
+            .filter(|word| word.chars().count() >= 6)
+            .count();
+        if known
+            && ((numeric_vocabulary && tokens.len() >= 3 && numeric_line)
+                || (tokens.len() >= 4 && distinctive >= 2))
         {
             continue;
         }
