@@ -60,6 +60,12 @@ fn wrapped_heading_lines_join_across_blank_lines() {
         closed_emphasis,
         "# 5. Longer heading for document 0 with a continuation line"
     );
+    let preposition = merge_wrapped_headings(vec![
+        "# SEAGRASS".into(),
+        "".into(),
+        "# IN SOUTH FLORIDA".into(),
+    ]);
+    assert_eq!(preposition, "# SEAGRASS IN SOUTH FLORIDA");
     let separate = merge_wrapped_headings(vec![
         "## Our Purpose".into(),
         "".into(),

@@ -617,6 +617,18 @@ fn wrapped_heading(previous: &str, next: &str) -> bool {
     if connector && next_text.chars().next().is_some_and(|c| c.is_lowercase()) {
         return true;
     }
+    let next_word = next_text
+        .split_whitespace()
+        .next()
+        .unwrap_or("")
+        .trim_matches(|c: char| !c.is_alphabetic())
+        .to_ascii_lowercase();
+    if matches!(
+        next_word.as_str(),
+        "of" | "and" | "the" | "for" | "to" | "in" | "on" | "with" | "or" | "a" | "an"
+    ) {
+        return true;
+    }
     if tail.ends_with('.') {
         let number = tail
             .trim_end_matches('.')
