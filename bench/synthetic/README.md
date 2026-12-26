@@ -44,9 +44,9 @@ reproducible metrics; they are not the official `opendataloader-bench` scores.
 
 | Split | Documents | Overall | NID | Table cell F1 | Heading F1 |
 |---|---:|---:|---:|---:|---:|
-| dev | 630 | 0.9812 | 0.9563 | 0.9873 | 1.0000 |
-| validation | 210 | 0.9895 | 0.9731 | 0.9952 | 1.0000 |
-| holdout | 210 | 0.9782 | 0.9583 | 0.9762 | 1.0000 |
+| dev | 630 | 0.9868 | 0.9637 | 0.9968 | 1.0000 |
+| validation | 210 | 0.9926 | 0.9778 | 1.0000 | 1.0000 |
+| holdout | 210 | 0.9854 | 0.9657 | 0.9905 | 1.0000 |
 
 The corpus is intentionally kept out of git because it contains generated PDFs
 and truth data. The generator and evaluator are committed so the measurement

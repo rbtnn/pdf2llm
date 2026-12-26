@@ -525,7 +525,7 @@ fn compact_spatial_table(spatial: &str) -> bool {
                     }
                     cells += 1;
                     row_cells += 1;
-                    if text.split_whitespace().count() <= 3 {
+                    if text.split_whitespace().count() <= 4 {
                         short += 1;
                     }
                 }
