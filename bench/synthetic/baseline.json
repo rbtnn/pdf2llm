@@ -1,0 +1,272 @@
+{
+  "dev": {
+    "split": "dev",
+    "documents": 630,
+    "overall": 0.9514418976116805,
+    "nid": 0.9388107709531598,
+    "table_cell_f1": 0.9155149218818814,
+    "table_detection_precision": 0.8691860465116279,
+    "table_detection_recall": 0.8305555555555556,
+    "table_detection_f1": 0.8494318181818181,
+    "table_shape_accuracy": 0.9765886287625418,
+    "table_span_accuracy": 0.9031746031746032,
+    "heading_precision": 1.0,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 1.0,
+    "number_precision": 1.0,
+    "number_recall": 1.0,
+    "categories": {
+      "borderless_table": {
+        "documents": 60,
+        "overall": 0.9206837733109281,
+        "nid": 0.8953846532661175,
+        "table_cell_f1": 0.8666666666666667,
+        "heading_f1": 1.0
+      },
+      "columns": {
+        "documents": 60,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "empty_cells": {
+        "documents": 60,
+        "overall": 0.9443927777093577,
+        "nid": 0.9683635183132585,
+        "table_cell_f1": 0.8648148148148148,
+        "heading_f1": 1.0
+      },
+      "headings": {
+        "documents": 90,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "japanese": {
+        "documents": 60,
+        "overall": 0.9830958470344661,
+        "nid": 0.9492875411033979,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "multiline_cells": {
+        "documents": 60,
+        "overall": 0.6603058608722097,
+        "nid": 0.5994923843383557,
+        "table_cell_f1": 0.38142519827827304,
+        "heading_f1": 1.0
+      },
+      "negative_heading": {
+        "documents": 60,
+        "overall": 0.9992445112844407,
+        "nid": 0.997733533853322,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "negative_table": {
+        "documents": 60,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "ruled_table": {
+        "documents": 60,
+        "overall": 0.9937523343414948,
+        "nid": 0.9812570030244839,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "span_cells": {
+        "documents": 60,
+        "overall": 0.9886648203697477,
+        "nid": 0.965994461109243,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      }
+    }
+  },
+  "validation": {
+    "split": "validation",
+    "documents": 210,
+    "overall": 0.9668192595265539,
+    "nid": 0.9594865837462169,
+    "table_cell_f1": 0.9409711948334448,
+    "table_detection_precision": 0.9217391304347826,
+    "table_detection_recall": 0.8833333333333333,
+    "table_detection_f1": 0.902127659574468,
+    "table_shape_accuracy": 0.9716981132075472,
+    "table_span_accuracy": 0.9333333333333333,
+    "heading_precision": 1.0,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 1.0,
+    "number_precision": 1.0,
+    "number_recall": 1.0,
+    "categories": {
+      "borderless_table": {
+        "documents": 20,
+        "overall": 0.9609895685886117,
+        "nid": 0.9329687057658352,
+        "table_cell_f1": 0.95,
+        "heading_f1": 1.0
+      },
+      "columns": {
+        "documents": 20,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "empty_cells": {
+        "documents": 20,
+        "overall": 0.9220356671060724,
+        "nid": 0.9661070013182174,
+        "table_cell_f1": 0.8,
+        "heading_f1": 1.0
+      },
+      "headings": {
+        "documents": 30,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "japanese": {
+        "documents": 20,
+        "overall": 0.983263305322129,
+        "nid": 0.9497899159663865,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "multiline_cells": {
+        "documents": 20,
+        "overall": 0.804079176708593,
+        "nid": 0.7820399843746083,
+        "table_cell_f1": 0.6301975457511704,
+        "heading_f1": 1.0
+      },
+      "negative_heading": {
+        "documents": 20,
+        "overall": 0.9992449981124952,
+        "nid": 0.9977349943374858,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "negative_table": {
+        "documents": 20,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "ruled_table": {
+        "documents": 20,
+        "overall": 0.9937744554274739,
+        "nid": 0.9813233662824213,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "span_cells": {
+        "documents": 20,
+        "overall": 0.9882150537634409,
+        "nid": 0.9646451612903226,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      }
+    }
+  },
+  "holdout": {
+    "split": "holdout",
+    "documents": 210,
+    "overall": 0.9397808473725989,
+    "nid": 0.9357155923961572,
+    "table_cell_f1": 0.8836269497216399,
+    "table_detection_precision": 0.8611111111111112,
+    "table_detection_recall": 0.775,
+    "table_detection_f1": 0.8157894736842106,
+    "table_shape_accuracy": 0.967741935483871,
+    "table_span_accuracy": 0.8714285714285714,
+    "heading_precision": 1.0,
+    "heading_recall": 1.0,
+    "heading_f1": 1.0,
+    "heading_level_accuracy": 1.0,
+    "number_precision": 1.0,
+    "number_recall": 1.0,
+    "categories": {
+      "borderless_table": {
+        "documents": 20,
+        "overall": 0.8768427108536567,
+        "nid": 0.88052813256097,
+        "table_cell_f1": 0.75,
+        "heading_f1": 1.0
+      },
+      "columns": {
+        "documents": 20,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "empty_cells": {
+        "documents": 20,
+        "overall": 0.8597669774280501,
+        "nid": 0.9394019423851605,
+        "table_cell_f1": 0.6398989898989899,
+        "heading_f1": 1.0
+      },
+      "headings": {
+        "documents": 30,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "japanese": {
+        "documents": 20,
+        "overall": 0.9833333333333334,
+        "nid": 0.95,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "multiline_cells": {
+        "documents": 20,
+        "overall": 0.6661800881989268,
+        "nid": 0.6103562824185519,
+        "table_cell_f1": 0.38818398217822836,
+        "heading_f1": 1.0
+      },
+      "negative_heading": {
+        "documents": 20,
+        "overall": 0.9992461051350532,
+        "nid": 0.9977383154051594,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "negative_table": {
+        "documents": 20,
+        "overall": 1.0,
+        "nid": 1.0,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "ruled_table": {
+        "documents": 20,
+        "overall": 0.9934694674095059,
+        "nid": 0.9804084022285178,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      },
+      "span_cells": {
+        "documents": 20,
+        "overall": 0.9888602150537634,
+        "nid": 0.9665806451612904,
+        "table_cell_f1": 1.0,
+        "heading_f1": 1.0
+      }
+    }
+  }
+}
