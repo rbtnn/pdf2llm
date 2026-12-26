@@ -720,6 +720,42 @@ pub(crate) fn merge_wrapped_headings(lines: Vec<String>) -> String {
     }
     out.join("\n")
 }
+fn column_heading_row(row: &[Span], base: f64) -> Option<Vec<String>> {
+    if row.len() != 3
+        || row.iter().any(|s| s.bold || s.mono)
+        || row.windows(2).any(|p| p[1].x - p[0].right <= base * 1.5)
+    {
+        return None;
+    }
+    let size = row[0].size;
+    if row.iter().any(|s| (s.size - size).abs() > size * 0.05) {
+        return None;
+    }
+    let gaps: Vec<f64> = row.windows(2).map(|p| p[1].x - p[0].right).collect();
+    let (low, high) = (
+        gaps.iter().copied().fold(f64::INFINITY, f64::min),
+        gaps.iter().copied().fold(0., f64::max),
+    );
+    if high - low > high * 0.25 {
+        return None;
+    }
+    let mut texts = Vec::new();
+    for span in row {
+        let text = span.text.trim();
+        if text.is_empty()
+            || text.split_whitespace().count() > 4
+            || text.chars().count() > 60
+            || text.ends_with(['.', ';', ','])
+            || labelled_caption(text)
+            || toc_entry(text)
+        {
+            return None;
+        }
+        texts.push(text.to_owned());
+    }
+    Some(texts)
+}
+
 fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let size = row_size(row);
     let mono = row.iter().all(|s| s.mono);
@@ -961,6 +997,32 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         .filter(|row| heading_level(row, base).is_some() && row_size(row) >= max_heading_size * 0.8)
         .map(|row| plain(&join(row)))
         .collect();
+    let column_sets: Vec<Vec<String>> = groups
+        .iter()
+        .filter_map(|row| {
+            let size = row_size(row);
+            (size >= base * 0.9 && size < max_heading_size * 0.75)
+                .then(|| column_heading_row(row, base))
+                .flatten()
+        })
+        .collect();
+    let column_allowed: Option<std::collections::HashSet<String>> = if column_sets.len() == 1 {
+        let columns = &column_sets[0];
+        for column in columns {
+            let key = plain(column);
+            if !headings.iter().any(|(k, _)| *k == key) {
+                headings.push((key, column.clone()));
+            }
+        }
+        let mut allowed = large_heading_keys.clone();
+        allowed.extend(columns.iter().map(|s| plain(s)));
+        Some(allowed)
+    } else {
+        None
+    };
+    if let Some(allowed) = &column_allowed {
+        headings.retain(|(key, _)| allowed.contains(key));
+    }
     let suppress_small = has_large_heading && small_suspects.len() >= 8;
     if suppress_small {
         headings.retain(|(key, _)| !dense_demote.contains(key));
@@ -1054,6 +1116,9 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     || toc_entry(title)
                     || page_number
                     || (suppress_small && !large_heading_keys.contains(&plain(title)))
+                    || column_allowed
+                        .as_ref()
+                        .is_some_and(|allowed| !allowed.contains(&plain(title)))
                 {
                     title.to_owned()
                 } else {

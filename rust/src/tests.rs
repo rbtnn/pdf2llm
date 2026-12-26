@@ -107,6 +107,23 @@ fn plain_first_line_title_before_a_heading_is_detected() {
 }
 
 #[test]
+fn three_column_labels_on_a_large_title_page_are_headings() {
+    let mut title = span(0, 0, 250, "Program overview");
+    title.size = 22.;
+    let a = span(0, 30, 70, "Our Purpose");
+    let b = span(200, 30, 70, "Our Mission");
+    let c = span(400, 30, 70, "What We Do");
+    let md = annotate_headings(
+        "# Program overview\n\nOur Purpose\n\nOur Mission\n\nWhat We Do",
+        &[title, a, b, c],
+    );
+    assert!(md.contains("# Program overview"));
+    assert!(md.contains("Our Purpose"));
+    assert!(md.contains("Our Mission"));
+    assert!(md.contains("What We Do"));
+}
+
+#[test]
 fn dense_small_bold_labels_are_not_all_headings() {
     let mut spans = vec![];
     let mut title = span(0, 0, 180, "Page title");
