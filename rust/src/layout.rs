@@ -816,6 +816,56 @@ fn column_heading_is_table_header(groups: &[Vec<Span>], index: usize, base: f64)
     false
 }
 
+fn heading_fragment(text: &str) -> bool {
+    let trimmed = text.trim();
+    let words: Vec<String> = trimmed
+        .split_whitespace()
+        .map(|word| {
+            word.chars()
+                .filter(|c| c.is_alphanumeric())
+                .flat_map(char::to_lowercase)
+                .collect::<String>()
+        })
+        .filter(|word| !word.is_empty())
+        .collect();
+    if words.len() == 1
+        && matches!(
+            words[0].as_str(),
+            "a" | "an"
+                | "the"
+                | "this"
+                | "that"
+                | "these"
+                | "those"
+                | "it"
+                | "they"
+                | "we"
+                | "you"
+                | "there"
+                | "here"
+                | "in"
+                | "on"
+                | "for"
+                | "as"
+                | "when"
+                | "while"
+                | "although"
+                | "because"
+                | "however"
+                | "therefore"
+        )
+    {
+        return true;
+    }
+    let numeral = trimmed.trim_end_matches(['.', ' ', ':']);
+    !numeral.is_empty()
+        && numeral.len() <= 5
+        && numeral
+            .chars()
+            .all(|c| matches!(c, 'I' | 'V' | 'X' | 'L' | 'C' | 'D' | 'M'))
+        && trimmed.ends_with('.')
+}
+
 fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let size = row_size(row);
     let mono = row.iter().all(|s| s.mono);
@@ -960,6 +1010,7 @@ fn sanitize_existing_headings(markdown: &str) -> String {
                 || toc_entry(title)
                 || page_number
                 || starts_lower
+                || heading_fragment(title)
                 || (in_toc && trailing_page_number(title))
             {
                 title.to_owned()
@@ -1053,6 +1104,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 .chars()
                 .find(|c| c.is_alphabetic())
                 .is_some_and(|c| c.is_lowercase())
+            && !heading_fragment(title)
     });
     let parallel_labels: std::collections::BTreeSet<String> = groups
         .iter()

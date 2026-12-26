@@ -255,6 +255,17 @@ fn numeric_chart_labels_are_not_headings() {
 }
 
 #[test]
+fn sentence_starter_and_roman_numeral_fragments_are_not_headings() {
+    let md = annotate_headings(
+        "# This\n\nBody\n\n# III.\n\nMore body\n\n# Summary\n\nDetails",
+        &[span(0, 0, 100, "Body")],
+    );
+    assert!(!md.contains("# This"), "{md}");
+    assert!(!md.contains("# III."), "{md}");
+    assert!(md.contains("# Summary"), "{md}");
+}
+
+#[test]
 fn lowercase_sentence_fragments_are_not_headings() {
     let mut fragment = span(0, 0, 160, "continuing from the previous line");
     fragment.size = 22.;
