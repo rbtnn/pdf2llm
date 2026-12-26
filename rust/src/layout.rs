@@ -860,6 +860,9 @@ fn column_heading_is_table_header(groups: &[Vec<Span>], index: usize, base: f64)
 
 fn heading_fragment(text: &str) -> bool {
     let trimmed = text.trim();
+    if trimmed.ends_with([',', ';', '-', '–', '—']) {
+        return true;
+    }
     let words: Vec<String> = trimmed
         .split_whitespace()
         .map(|word| {

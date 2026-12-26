@@ -389,6 +389,17 @@ fn adjacent_large_heading_fragments_merge_without_absorbing_body() {
 }
 
 #[test]
+fn headings_ending_in_comma_or_dash_are_demoted() {
+    let md = annotate_headings(
+        "# Second, investigate whether the method-\n\n# Real heading\n\nBody",
+        &[span(0, 0, 100, "Body")],
+    );
+    assert!(!md.contains("# Second"), "{md}");
+    assert!(!md.contains("# Real heading-"), "{md}");
+    assert!(md.contains("# Real heading"), "{md}");
+}
+
+#[test]
 fn sentence_starter_and_roman_numeral_fragments_are_not_headings() {
     let md = annotate_headings(
         "# This\n\nBody\n\n# III.\n\nMore body\n\n# Summary\n\nDetails",
