@@ -238,6 +238,65 @@ fn flush(pending: &mut Vec<&[Span]>, chunks: &mut Vec<String>, base: f64) {
     }
     pending.clear();
 }
+fn heading_level(row: &[Span], base: f64) -> Option<u8> {
+    let size = row_size(row);
+    let mono = row.iter().all(|s| s.mono);
+    let bold = row.iter().all(|s| s.bold);
+    if mono
+        || row.len() > 5
+        || join(row).chars().count() > 120
+        || (size < base * 1.25 && !(size >= base * 0.98 && bold))
+    {
+        return None;
+    }
+    Some(if size >= base * 1.65 {
+        1
+    } else if size >= base * 1.32 {
+        2
+    } else {
+        3
+    })
+}
+
+fn plain(s: &str) -> String {
+    s.chars()
+        .filter(|c| !matches!(c, '*' | '_' | '`') && !c.is_whitespace())
+        .collect()
+}
+
+pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let groups = rows(spans.to_vec(), base);
+    let headings: Vec<(String, String)> = groups
+        .iter()
+        .filter(|row| heading_level(row, base).is_some())
+        .map(|row| {
+            let title = join(row);
+            (plain(&title), title)
+        })
+        .filter(|(key, _)| !key.is_empty())
+        .collect();
+    if headings.is_empty() {
+        return markdown.to_owned();
+    }
+    markdown
+        .split('\n')
+        .map(|line| {
+            if line.trim_start().starts_with('#') {
+                line.to_owned()
+            } else if !line.trim().is_empty() {
+                headings
+                    .iter()
+                    .find(|(key, _)| *key == plain(line))
+                    .map_or_else(|| line.to_owned(), |(_, title)| format!("# {title}"))
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn render(spans: Row) -> String {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let rows = rows(spans, base);
@@ -246,27 +305,16 @@ pub fn render(spans: Row) -> String {
     let mut prev = None;
     let mut last_mono = false;
     for row in &rows {
-        let size = row_size(row);
+        let level = heading_level(row, base);
         let mono = row.iter().all(|s| s.mono);
-        let heading = !mono
-            && row.len() <= 5
-            && join(row).chars().count() <= 120
-            && (size >= base * 1.25 || (size >= base * 1.08 && row.iter().all(|s| s.bold)));
         let y = row[0].y;
         let in_grid = separated(row, base) && pending.last().is_some_and(|r| separated(r, base));
         let gap = if in_grid { 3.0 } else { 2.05 };
-        if heading || mono != last_mono || prev.is_some_and(|v: f64| y - v > base * gap) {
+        if level.is_some() || mono != last_mono || prev.is_some_and(|v: f64| y - v > base * gap) {
             flush(&mut pending, &mut chunks, base);
         }
-        if heading {
-            let level = if size >= base * 1.65 {
-                "#"
-            } else if size >= base * 1.32 {
-                "##"
-            } else {
-                "###"
-            };
-            chunks.push(format!("{level} {}", join(row)));
+        if let Some(level) = level {
+            chunks.push(format!("{} {}", "#".repeat(level as usize), join(row)));
         } else {
             pending.push(row);
         }
@@ -275,6 +323,22 @@ pub fn render(spans: Row) -> String {
     }
     flush(&mut pending, &mut chunks, base);
     chunks.join("\n\n")
+}
+
+pub fn normalize_text(text: &str) -> String {
+    let mut out = text.replace('\u{00ad}', "");
+    for (from, to) in [
+        ('\u{fb00}', "ff"),
+        ('\u{fb01}', "fi"),
+        ('\u{fb02}', "fl"),
+        ('\u{fb03}', "ffi"),
+        ('\u{fb04}', "ffl"),
+        ('\u{fb05}', "st"),
+        ('\u{fb06}', "st"),
+    ] {
+        out = out.replace(from, to);
+    }
+    out
 }
 
 pub fn from_pdf(text: &pdf_oxide::layout::TextSpan) -> Span {
@@ -286,7 +350,7 @@ pub fn from_pdf(text: &pdf_oxide::layout::TextSpan) -> Span {
         size: text.font_size.abs().max(1.) as f64,
         bold: text.font_weight.is_bold(),
         mono: text.is_monospace,
-        text: text.text.trim().to_owned(),
+        text: normalize_text(text.text.trim()),
         confidence: None,
     }
 }

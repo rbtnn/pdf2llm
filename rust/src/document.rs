@@ -648,6 +648,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             })
             .trim()
             .to_owned();
+        p.markdown = layout::normalize_text(&p.markdown);
         if p.markdown.is_empty()
             || (cfg.tables
                 && !p.markdown.contains("|---")
@@ -663,6 +664,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                 p.markdown = spatial;
             }
         }
+        p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
         if cfg.tables && cfg.json {
             p.tables = table_data(&doc, index, &p.markdown);
         }

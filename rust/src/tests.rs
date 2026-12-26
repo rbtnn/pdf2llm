@@ -2,7 +2,7 @@ use super::{
     document::Config,
     drawio,
     graph::{Geometry, Node},
-    layout::{render, Span},
+    layout::{annotate_headings, normalize_text, render, Span},
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
     Span {
@@ -16,6 +16,30 @@ fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
         confidence: None,
     }
 }
+#[test]
+fn body_size_bold_line_is_a_heading() {
+    let mut heading = span(0, 0, 100, "Section heading");
+    heading.bold = true;
+    let md = render(vec![heading, span(0, 15, 100, "Body text")]);
+    assert!(md.starts_with("### Section heading\n\nBody text"));
+}
+
+#[test]
+fn bold_markdown_lines_are_normalized_to_headings() {
+    let mut heading = span(0, 0, 100, "Section heading");
+    heading.bold = true;
+    let md = annotate_headings("**Section heading**\n\nBody text", &[heading]);
+    assert_eq!(md, "# Section heading\n\nBody text");
+}
+
+#[test]
+fn normalize_pdf_hyphenation_and_ligatures() {
+    assert_eq!(
+        normalize_text("ar\u{00ad}e \u{fb01}eld o\u{fb03}ce"),
+        "are field office"
+    );
+}
+
 #[test]
 fn japanese_words_do_not_gain_spaces() {
     assert_eq!(
