@@ -746,6 +746,23 @@ fn overlap_count(a: &[String], b: &[String]) -> usize {
 
 pub(crate) fn remove_caption_table_residue(text: &str, candidate: &str) -> String {
     let keys = md_candidate_keys(candidate);
+    let token = |word: &str| -> Option<String> {
+        let value: String = word
+            .chars()
+            .filter(|c| c.is_alphanumeric())
+            .flat_map(char::to_lowercase)
+            .collect();
+        (!value.is_empty()).then_some(value)
+    };
+    let mut vocabulary = BTreeSet::new();
+    for word in candidate.split_whitespace() {
+        if let Some(token) = token(word) {
+            vocabulary.insert(token);
+        }
+    }
+    let numeric_vocabulary = vocabulary
+        .iter()
+        .any(|token| token.chars().any(|c| c.is_ascii_digit()));
     let mut out = Vec::new();
     let mut in_table = false;
     for line in text.split('\n') {
@@ -765,6 +782,19 @@ pub(crate) fn remove_caption_table_residue(text: &str, candidate: &str) -> Strin
             && keys
                 .iter()
                 .any(|candidate_key| candidate_key.contains(&key))
+        {
+            continue;
+        }
+        let tokens: Vec<String> = line
+            .split_whitespace()
+            .filter_map(|word| token(word))
+            .collect();
+        if numeric_vocabulary
+            && tokens.len() >= 3
+            && tokens
+                .iter()
+                .any(|word| word.chars().any(|c| c.is_ascii_digit()))
+            && tokens.iter().all(|word| vocabulary.contains(word))
         {
             continue;
         }

@@ -65,6 +65,16 @@ fn wide_table_above_its_caption_is_extracted() {
 }
 
 #[test]
+fn reordered_numeric_table_residue_is_removed() {
+    let table = "| Model | Score |\n| --- | --- |\n| alpha | 73.73 |\n| beta | 66.57 |";
+    let md = format!("{table}\n\n**alpha** 73.73 **beta** 66.57\n\nOther body");
+    let cleaned = remove_caption_table_residue(&md, table);
+    assert!(cleaned.contains(table));
+    assert!(!cleaned.contains("**alpha**"));
+    assert!(cleaned.contains("Other body"));
+}
+
+#[test]
 fn multiline_cells_are_rebuilt_from_column_anchors() {
     let mut spans = Vec::new();
     for (i, text) in ["Stage", "Function", "Explanation", "Benefit"]
