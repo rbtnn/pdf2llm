@@ -1284,6 +1284,124 @@ fn split_fragment_headings(markdown: &str, groups: &[Vec<Span>], base: f64) -> S
     out.join("\n")
 }
 
+pub fn promote_pair_chart_headings(markdown: &str, spans: &[Span]) -> String {
+    let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
+    let groups = rows(spans.to_vec(), base);
+    let mut pairs = Vec::new();
+    for (index, top_row) in groups.iter().enumerate() {
+        let top_size = row_size(top_row);
+        if top_row.iter().any(|span| span.bold) || top_size < base * 0.9 || top_size > base * 3. {
+            continue;
+        }
+        let top = split_cells(top_row, base);
+        if top.len() != 2 {
+            continue;
+        }
+        let spacing = top[1][0].x - top[0][0].x;
+        if spacing <= base * 3. {
+            continue;
+        }
+        let mut valid_title = true;
+        for column in 0..2 {
+            let title = join(&top[column]);
+            if title.split_whitespace().count() < 4
+                || !title.chars().next().is_some_and(|c| c.is_uppercase())
+            {
+                valid_title = false;
+                break;
+            }
+        }
+        if !valid_title {
+            continue;
+        }
+        for next in groups.iter().skip(index + 1).take(4) {
+            let mut valid = true;
+            let mut continuations = [String::new(), String::new()];
+            for column in 0..2 {
+                let anchor = top[column][0].x;
+                let rest_spans: Vec<&Span> = next
+                    .iter()
+                    .filter(|span| (span.x - anchor).abs() <= spacing * 0.45)
+                    .filter(|span| {
+                        (span.size - top[column][0].size).abs() <= top[column][0].size * 0.15
+                    })
+                    .collect();
+                if rest_spans.is_empty() {
+                    valid = false;
+                    break;
+                }
+                let rest = rest_spans
+                    .iter()
+                    .map(|span| span.text.trim())
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                if rest.split_whitespace().count() > 2 {
+                    valid = false;
+                    break;
+                }
+                continuations[column] = rest;
+            }
+            if valid {
+                for column in 0..2 {
+                    pairs.push((plain(&join(&top[column])), plain(&continuations[column])));
+                }
+                break;
+            }
+        }
+    }
+    if pairs.is_empty() {
+        return markdown.to_owned();
+    }
+    let lines: Vec<String> = markdown.split('\n').map(str::to_owned).collect();
+    let mut used = std::collections::BTreeSet::new();
+    let mut replacements: std::collections::BTreeMap<usize, (Option<String>, bool)> =
+        std::collections::BTreeMap::new();
+    for (first_key, continuation_key) in pairs {
+        let Some(first) = lines
+            .iter()
+            .enumerate()
+            .position(|(index, line)| !used.contains(&index) && plain(line) == first_key)
+        else {
+            continue;
+        };
+        let next = (first + 1..lines.len()).find(|index| {
+            let key = plain(&lines[*index]);
+            !used.contains(index)
+                && !key.is_empty()
+                && key.starts_with(&continuation_key)
+                && key.len() <= continuation_key.len() + 2
+        });
+        let Some(next) = next else {
+            continue;
+        };
+        let title = format!(
+            "# {} {}",
+            lines[first].trim_start_matches('#').trim(),
+            lines[next].trim_start_matches('#').trim()
+        );
+        used.insert(first);
+        used.insert(next);
+        replacements.insert(first, (Some(title), false));
+        replacements.insert(next, (None, true));
+    }
+    if replacements.is_empty() {
+        return markdown.to_owned();
+    }
+    let mut out = Vec::new();
+    for (index, line) in lines.into_iter().enumerate() {
+        if let Some((title, drop)) = replacements.get(&index) {
+            if !*drop {
+                if let Some(title) = title {
+                    out.push(title.clone());
+                }
+            }
+        } else {
+            out.push(line);
+        }
+    }
+    out.join("\n")
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let cleaned = sanitize_existing_headings(&add_toc_heading(markdown));
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);

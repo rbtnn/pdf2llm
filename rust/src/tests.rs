@@ -4,8 +4,8 @@ use super::{
     graph::{Geometry, Node},
     layout::{
         above_caption_tables, annotate_headings, caption_tables, column_heading_with_continuations,
-        merge_lowercase_heading_continuations, merge_wrapped_headings, normalize_text, render,
-        Span,
+        merge_lowercase_heading_continuations, merge_wrapped_headings, normalize_text,
+        promote_pair_chart_headings, render, Span,
     },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
@@ -37,6 +37,45 @@ fn flattened_table_text_is_removed_after_the_rebuilt_table() {
     assert!(cleaned.contains(table));
     assert!(!cleaned.contains("**alphabetical**"));
     assert!(cleaned.contains("Other body"));
+}
+
+#[test]
+fn paired_chart_titles_join_their_continuation_lines() {
+    let mut top = Vec::new();
+    for (i, text) in [
+        "First dashboard chart title",
+        "Second dashboard chart title",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let mut cell = span((i * 300) as u32, 20, 200, text);
+        cell.size = 11.;
+        top.push(cell);
+    }
+    let mut next = Vec::new();
+    for (i, text) in ["summary", "details"].iter().enumerate() {
+        let mut cell = span((i * 300) as u32, 40, 100, text);
+        cell.size = 11.;
+        next.push(cell);
+    }
+    let spans = vec![
+        top[0].clone(),
+        top[1].clone(),
+        next[0].clone(),
+        next[1].clone(),
+        span(0, 80, 100, "Chart body"),
+    ];
+    let md = "First dashboard chart title\n\nsummary\n\nSecond dashboard chart title\n\ndetails\n\nChart body";
+    let out = promote_pair_chart_headings(md, &spans);
+    assert!(
+        out.contains("# First dashboard chart title summary"),
+        "{out}"
+    );
+    assert!(
+        out.contains("# Second dashboard chart title details"),
+        "{out}"
+    );
 }
 
 #[test]
