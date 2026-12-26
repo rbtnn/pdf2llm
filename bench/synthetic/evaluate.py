@@ -233,7 +233,7 @@ def evaluate_doc(doc: dict, page: dict) -> dict:
     else:
         hp, hr, hf1 = (1.0 if not pheads else 0.0, 1.0 if not pheads else 0.0, 1.0 if not pheads else 0.0)
 
-    nr, np = numbers(ref_text), numbers(md)
+    nr, np = numbers(plain_markdown(ref_text)), numbers(plain_markdown(md))
     ntp = sum((nr & np).values())
     nprec = ntp / sum(np.values()) if np else (1.0 if not nr else 0.0)
     nrec = ntp / sum(nr.values()) if nr else 1.0

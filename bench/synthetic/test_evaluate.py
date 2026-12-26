@@ -35,6 +35,12 @@ class SyntheticEvaluationTests(unittest.TestCase):
         self.assertEqual(result["heading_f1"], 1.0)
         self.assertEqual(result["table_shape_ok"], 1)
 
+    def test_html_span_attributes_are_not_document_numbers(self):
+        doc = {"expected_text": "Header A 1", "tables": [], "headings": []}
+        page = {"markdown": "<table><tr><td colspan=\"2\">Header A</td></tr><tr><td>1</td></tr></table>", "tables": []}
+        result = ev.evaluate_doc(doc, page)
+        self.assertEqual(result["number_p"], 1.0)
+
     def test_negative_table_is_not_rewarded_for_false_table(self):
         doc = {"expected_text": "Just prose.", "tables": [], "headings": []}
         page = {"markdown": "Just prose.\n\n| A | B |\n|---|---|\n| 1 | 2 |", "tables": []}

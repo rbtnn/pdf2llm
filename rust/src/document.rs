@@ -596,7 +596,7 @@ fn vector_table_keys(table: &crate::tables::Table) -> Vec<String> {
 fn apply_vector_tables(markdown: &str, tables: &[crate::tables::Table]) -> (String, bool) {
     let mut text = markdown.to_owned();
     let mut used = false;
-    for table in tables.iter().filter(|t| t.is_simple()) {
+    for table in tables.iter() {
         let Some(header) = table.rows.first() else {
             continue;
         };
@@ -632,7 +632,11 @@ fn apply_vector_tables(markdown: &str, tables: &[crate::tables::Table]) -> (Stri
             out.splice(at..at, replacement);
             text = out.join("\n");
             used = true;
-        } else if !text.contains("| ---") && !text.contains("|---") && !text.contains("<table") {
+        } else if table.is_simple()
+            && !text.contains("| ---")
+            && !text.contains("|---")
+            && !text.contains("<table")
+        {
             let merged = merge_spatial_tables(&text, &table.markdown());
             if merged != text {
                 text = merged;
@@ -924,7 +928,6 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             p.tables = if vector_used {
                 vector_tables
                     .iter()
-                    .filter(|t| t.is_simple())
                     .map(|t| {
                         t.rows
                             .iter()
