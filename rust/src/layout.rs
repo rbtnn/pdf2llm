@@ -93,7 +93,7 @@ fn is_marker(s: &str) -> bool {
             && (s.ends_with('.') || s.ends_with(')'))
             && s.starts_with(|c: char| c.is_ascii_digit()))
 }
-fn structure(block: &[&[Span]], base: f64) -> Option<String> {
+fn gutter_structure(block: &[&[Span]], base: f64) -> Option<String> {
     if block.len() < 2 {
         return None;
     }
@@ -173,13 +173,187 @@ fn structure(block: &[&[Span]], base: f64) -> Option<String> {
     }
     Some(result.join("\n"))
 }
+fn is_table_caption(text: &str) -> bool {
+    let text =
+        text.trim_start_matches(|c: char| matches!(c, '*' | '_' | '#' | ' ') || c.is_whitespace());
+    let Some(rest) = text
+        .strip_prefix("Table")
+        .or_else(|| text.strip_prefix("table"))
+    else {
+        return false;
+    };
+    rest.trim_start()
+        .chars()
+        .next()
+        .is_some_and(|c| c.is_ascii_digit())
+}
+fn near_table_caption(block: &[&[Span]], captions: &[f64], base: f64) -> bool {
+    let Some(first) = block.first().and_then(|r| r.first()) else {
+        return false;
+    };
+    let Some(last) = block.last().and_then(|r| r.first()) else {
+        return false;
+    };
+    let (top, bottom) = (first.y - base * 15., last.y + base * 15.);
+    captions.iter().any(|&y| (top..=bottom).contains(&y))
+}
+fn split_cells<'a>(row: &'a [Span], base: f64) -> Vec<&'a [Span]> {
+    if row.is_empty() {
+        return Vec::new();
+    }
+    let mut cells = Vec::new();
+    let mut start = 0;
+    for i in 1..row.len() {
+        if row[i].x - row[i - 1].right > base * 0.8 {
+            cells.push(&row[start..i]);
+            start = i;
+        }
+    }
+    cells.push(&row[start..]);
+    cells
+}
+fn cell_text(cell: &[&Span]) -> String {
+    let copy: Vec<Span> = cell.iter().map(|s| (*s).clone()).collect();
+    join(&copy)
+}
+fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
+    if block.len() < 3 {
+        return None;
+    }
+    let rows: Vec<Vec<&[Span]>> = block.iter().map(|r| split_cells(r, base)).collect();
+    let mut starts: Vec<(f64, usize)> = Vec::new();
+    for (ri, row) in rows.iter().enumerate() {
+        for cell in row {
+            starts.push((cell[0].x, ri));
+        }
+    }
+    starts.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let tol = base * 0.9;
+    let mut clusters: Vec<(f64, Vec<usize>)> = Vec::new();
+    for (x, ri) in starts {
+        if let Some((mean, members)) = clusters.last_mut() {
+            if (x - *mean).abs() <= tol {
+                let n = members.len() as f64;
+                *mean = (*mean * n + x) / (n + 1.);
+                members.push(ri);
+                continue;
+            }
+        }
+        clusters.push((x, vec![ri]));
+    }
+    let mut anchors = Vec::new();
+    for (x, mut members) in clusters {
+        members.sort_unstable();
+        members.dedup();
+        if members.len() >= 2 {
+            anchors.push(x);
+        }
+    }
+    if anchors.len() < 2 || anchors.len() > 30 {
+        return None;
+    }
+    let n = anchors.len();
+    let mut grid: Vec<Vec<Vec<&Span>>> = vec![vec![Vec::new(); n]; block.len()];
+    for (ri, cells) in rows.iter().enumerate() {
+        for cell in cells {
+            let x = cell[0].x;
+            let j = anchors
+                .iter()
+                .enumerate()
+                .min_by(|a, b| (x - a.1).abs().total_cmp(&(x - b.1).abs()))?
+                .0;
+            if (x - anchors[j]).abs() <= tol * 1.5 {
+                grid[ri][j].extend(cell.iter());
+            }
+        }
+    }
+    let texts: Vec<Vec<String>> = grid
+        .iter()
+        .map(|row| row.iter().map(|cell| cell_text(cell)).collect())
+        .collect();
+    let all: Vec<&str> = texts
+        .iter()
+        .flat_map(|row| row.iter().map(String::as_str))
+        .filter(|s| !s.is_empty())
+        .collect();
+    if all.len() < 4 {
+        return None;
+    }
+    let short = all
+        .iter()
+        .filter(|s| s.split_whitespace().count() <= 3)
+        .count();
+    if short * 10 < all.len() * 6 {
+        return None;
+    }
+    let mut prose = block.len() >= 4 && n <= 3;
+    for c in 0..n {
+        let cells: Vec<&str> = texts
+            .iter()
+            .map(|r| r[c].as_str())
+            .filter(|s| !s.is_empty())
+            .collect();
+        if cells.is_empty() || cells.iter().all(|s| is_marker(s)) {
+            return None;
+        }
+        let long = cells
+            .iter()
+            .filter(|s| s.split_whitespace().count() >= 5)
+            .count();
+        prose &= long * 2 >= cells.len() && cells.len() >= 3;
+    }
+    if prose {
+        return Some(
+            (0..n)
+                .map(|c| {
+                    texts
+                        .iter()
+                        .map(|r| r[c].as_str())
+                        .filter(|s| !s.is_empty())
+                        .collect::<Vec<_>>()
+                        .join("\n")
+                })
+                .collect::<Vec<_>>()
+                .join("\n\n"),
+        );
+    }
+    if texts
+        .iter()
+        .filter(|r| r.iter().filter(|s| !s.is_empty()).count() >= 2)
+        .count()
+        < 2
+    {
+        return None;
+    }
+    let mut result = Vec::new();
+    for (i, row) in texts.iter().enumerate() {
+        let cells: Vec<_> = row
+            .iter()
+            .map(|s| s.replace('\\', "\\\\").replace('|', "\\|"))
+            .collect();
+        result.push(format!("| {} |", cells.join(" | ")));
+        if i == 0 {
+            result.push(format!("|{}", " --- |".repeat(n)));
+        }
+    }
+    Some(result.join("\n"))
+}
+fn structure(block: &[&[Span]], base: f64, allow_anchored: bool) -> Option<String> {
+    gutter_structure(block, base).or_else(|| {
+        if allow_anchored {
+            anchored_structure(block, base)
+        } else {
+            None
+        }
+    })
+}
 fn separated(row: &[Span], base: f64) -> bool {
     row.windows(2).any(|p| p[1].x - p[0].right > base * 0.8)
 }
 
 // A caption spanning all columns destroys the gutter for the whole block.
 // When this happens, look for a run of divided rows inside the block instead.
-fn mixed_block(block: &[&[Span]], chunks: &mut Vec<String>, base: f64) {
+fn mixed_block(block: &[&[Span]], chunks: &mut Vec<String>, base: f64, allow_anchored: bool) {
     let mut start = 0;
     let mut i = 0;
     while i < block.len() {
@@ -191,7 +365,7 @@ fn mixed_block(block: &[&[Span]], chunks: &mut Vec<String>, base: f64) {
         while i < block.len() && separated(block[i], base) {
             i += 1;
         }
-        if let Some(s) = structure(&block[first..i], base) {
+        if let Some(s) = structure(&block[first..i], base, allow_anchored) {
             if first > start {
                 chunks.push(
                     block[start..first]
@@ -215,7 +389,7 @@ fn mixed_block(block: &[&[Span]], chunks: &mut Vec<String>, base: f64) {
         );
     }
 }
-fn flush(pending: &mut Vec<&[Span]>, chunks: &mut Vec<String>, base: f64) {
+fn flush(pending: &mut Vec<&[Span]>, chunks: &mut Vec<String>, base: f64, allow_anchored: bool) {
     if pending.is_empty() {
         return;
     }
@@ -231,10 +405,10 @@ fn flush(pending: &mut Vec<&[Span]>, chunks: &mut Vec<String>, base: f64) {
             .join("\n");
         let fence = if code.contains("```") { "~~~~" } else { "```" };
         chunks.push(format!("{fence}\n{code}\n{fence}"));
-    } else if let Some(s) = structure(pending, base) {
+    } else if let Some(s) = structure(pending, base, allow_anchored) {
         chunks.push(s);
     } else {
-        mixed_block(pending, chunks, base);
+        mixed_block(pending, chunks, base, allow_anchored);
     }
     pending.clear();
 }
@@ -264,10 +438,22 @@ fn plain(s: &str) -> String {
         .collect()
 }
 
+fn append_heading_run(headings: &mut Vec<(String, String)>, run: &[&Span], nonbold_size: f64) {
+    if run.is_empty() || (nonbold_size > 0. && run.iter().any(|s| s.size < nonbold_size * 1.05)) {
+        return;
+    }
+    let copy: Vec<Span> = run.iter().map(|s| (*s).clone()).collect();
+    let title = join(&copy);
+    let key = plain(&title);
+    if key.len() >= 2 && title.chars().count() <= 120 && !headings.iter().any(|(k, _)| *k == key) {
+        headings.push((key, title));
+    }
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let groups = rows(spans.to_vec(), base);
-    let headings: Vec<(String, String)> = groups
+    let mut headings: Vec<(String, String)> = groups
         .iter()
         .filter(|row| heading_level(row, base).is_some())
         .map(|row| {
@@ -276,6 +462,23 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         })
         .filter(|(key, _)| !key.is_empty())
         .collect();
+    for row in &groups {
+        let nonbold_size = row
+            .iter()
+            .filter(|s| !s.bold)
+            .map(|s| s.size)
+            .fold(0., f64::max);
+        let mut run: Vec<&Span> = Vec::new();
+        for span in row {
+            if span.bold && span.size >= base * 1.05 {
+                run.push(span);
+            } else {
+                append_heading_run(&mut headings, &run, nonbold_size);
+                run.clear();
+            }
+        }
+        append_heading_run(&mut headings, &run, nonbold_size);
+    }
     if headings.is_empty() {
         return markdown.to_owned();
     }
@@ -318,6 +521,11 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
 pub fn render(spans: Row) -> String {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let rows = rows(spans, base);
+    let captions: Vec<f64> = rows
+        .iter()
+        .filter(|row| is_table_caption(&join(row)))
+        .map(|row| row[0].y)
+        .collect();
     let mut chunks = Vec::new();
     let mut pending: Vec<&[Span]> = Vec::new();
     let mut prev = None;
@@ -329,7 +537,8 @@ pub fn render(spans: Row) -> String {
         let in_grid = separated(row, base) && pending.last().is_some_and(|r| separated(r, base));
         let gap = if in_grid { 3.0 } else { 2.05 };
         if level.is_some() || mono != last_mono || prev.is_some_and(|v: f64| y - v > base * gap) {
-            flush(&mut pending, &mut chunks, base);
+            let allow = near_table_caption(&pending, &captions, base);
+            flush(&mut pending, &mut chunks, base, allow);
         }
         if let Some(level) = level {
             chunks.push(format!("{} {}", "#".repeat(level as usize), join(row)));
@@ -339,7 +548,8 @@ pub fn render(spans: Row) -> String {
         prev = Some(y);
         last_mono = mono;
     }
-    flush(&mut pending, &mut chunks, base);
+    let allow = near_table_caption(&pending, &captions, base);
+    flush(&mut pending, &mut chunks, base, allow);
     chunks.join("\n\n")
 }
 

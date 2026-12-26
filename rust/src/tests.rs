@@ -17,6 +17,31 @@ fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
     }
 }
 #[test]
+fn table_caption_allows_column_anchors_with_empty_cells() {
+    let md = render(vec![
+        span(0, 0, 100, "Table 1 Results"),
+        span(0, 30, 150, "Wide header"),
+        span(0, 45, 20, "A"),
+        span(100, 45, 20, "B"),
+        span(0, 60, 20, "1"),
+        span(100, 60, 20, "2"),
+    ]);
+    assert!(md.contains("| Wide header |  |"), "{md}");
+    assert!(md.contains("| A | B |"));
+    assert!(md.contains("| 1 | 2 |"));
+}
+
+#[test]
+fn larger_bold_run_is_recognized_beside_body_text() {
+    let body = span(0, 0, 80, "Body");
+    let mut heading = span(100, 0, 90, "Section heading");
+    heading.bold = true;
+    heading.size = 12.;
+    let md = annotate_headings("Body\n\n**Section heading**", &[body, heading]);
+    assert_eq!(md, "Body\n\n# Section heading");
+}
+
+#[test]
 fn body_size_bold_line_is_a_heading() {
     let mut heading = span(0, 0, 100, "Section heading");
     heading.bold = true;
