@@ -30,11 +30,14 @@ fn wrapped_table_rows_merge_only_when_all_columns_continue() {
 #[test]
 fn bold_header_recoverns_table_without_caption() {
     let mut spans = Vec::new();
-    for (i, text) in ["Version", "Date", "Change", "Section"].iter().enumerate() {
+    for (i, text) in ["Version", "Date", "Change", "Affected"].iter().enumerate() {
         let mut cell = span((i * 120) as u32, 0, 70, text);
         cell.bold = true;
         spans.push(cell);
     }
+    let mut split = span(390, 0, 50, "Sections");
+    split.bold = true;
+    spans.push(split);
     for (row, values) in [
         ["1.0", "April 30", "Original", "Intro"],
         ["1.1", "June 3", "Clarity edits", "Chapter 1"],
@@ -49,7 +52,7 @@ fn bold_header_recoverns_table_without_caption() {
     }
     let tables = caption_tables(&spans);
     assert_eq!(tables.len(), 1, "{tables:?}");
-    assert!(tables[0].contains("| Version | Date | Change | Section |"));
+    assert!(tables[0].contains("| Version | Date | Change | AffectedSections |"));
     assert!(tables[0].contains("| 1.2 | July 8 | Updates | Chapter 2 |"));
 }
 

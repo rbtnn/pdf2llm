@@ -1169,10 +1169,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
 /// Extract spatial tables directly after table captions. The caller compares
 fn is_bold_header_row(row: &[Span], base: f64) -> bool {
     let cells = split_cells(row, base);
-    if cells.len() < 3
-        || row.iter().any(|s| !s.bold || s.mono)
-        || row.windows(2).any(|p| p[1].x - p[0].right <= base * 0.5)
-    {
+    if cells.len() < 3 || row.iter().any(|s| !s.bold || s.mono) {
         return false;
     }
     let size = row[0].size;
