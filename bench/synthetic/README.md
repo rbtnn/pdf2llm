@@ -45,7 +45,7 @@ reproducible metrics; they are not the official `opendataloader-bench` scores.
 
 | Split | Documents | Overall | NID | Table cell F1 | Heading F1 |
 |---|---:|---:|---:|---:|---:|
-| dev | 810 | 0.9800 | 0.9622 | 0.9776 | 1.0000 |
+| dev | 810 | 0.9809 | 0.9629 | 0.9799 | 1.0000 |
 | validation | 270 | 0.9824 | 0.9721 | 0.9750 | 1.0000 |
 | holdout | 270 | 0.9781 | 0.9665 | 0.9677 | 1.0000 |
 

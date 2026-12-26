@@ -2,14 +2,14 @@
   "dev": {
     "split": "dev",
     "documents": 810,
-    "overall": 0.9799547794196316,
-    "nid": 0.9622402339681237,
-    "table_cell_f1": 0.977624104290771,
-    "table_detection_precision": 0.9901234567901235,
-    "table_detection_recall": 0.9547619047619048,
-    "table_detection_f1": 0.9721212121212122,
-    "table_shape_accuracy": 1.0,
-    "table_span_accuracy": 0.9765432098765432,
+    "overall": 0.980933568348169,
+    "nid": 0.9628838317943003,
+    "table_cell_f1": 0.9799168732502066,
+    "table_detection_precision": 0.9901719901719902,
+    "table_detection_recall": 0.9595238095238096,
+    "table_detection_f1": 0.9746070133010882,
+    "table_shape_accuracy": 0.9975186104218362,
+    "table_span_accuracy": 0.9790123456790123,
     "heading_precision": 1.0,
     "heading_recall": 1.0,
     "heading_f1": 1.0,
@@ -19,9 +19,9 @@
     "categories": {
       "borderless_multiline": {
         "documents": 60,
-        "overall": 0.8679356648428693,
-        "nid": 0.8725482532698667,
-        "table_cell_f1": 0.7312587412587414,
+        "overall": 0.8811493153781238,
+        "nid": 0.8812368239232491,
+        "table_cell_f1": 0.7622111222111222,
         "heading_f1": 1.0
       },
       "borderless_table": {

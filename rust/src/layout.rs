@@ -327,6 +327,15 @@ fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
         .filter_map(|r| r.first().map(|s| s.y))
         .collect();
     let texts = merge_wrapped_rows(texts, row_ys, base);
+    if n == 2 {
+        let first_column_header = texts
+            .first()
+            .and_then(|row| row.first())
+            .is_some_and(|text| !text.trim().is_empty());
+        if !first_column_header || !(3..=8).contains(&texts.len()) {
+            return None;
+        }
+    }
     let all: Vec<&str> = texts
         .iter()
         .flat_map(|row| row.iter().map(String::as_str))
@@ -339,10 +348,10 @@ fn anchored_structure(block: &[&[Span]], base: f64) -> Option<String> {
         .iter()
         .filter(|s| s.split_whitespace().count() <= 3)
         .count();
-    if short * 2 < all.len() {
+    if n != 2 && short * 2 < all.len() {
         return None;
     }
-    let mut prose = block.len() >= 4 && n <= 3;
+    let mut prose = n != 2 && block.len() >= 4 && n <= 3;
     for c in 0..n {
         let cells: Vec<&str> = texts
             .iter()
