@@ -60,6 +60,15 @@ fn wrapped_heading_lines_join_across_blank_lines() {
 }
 
 #[test]
+fn table_of_contents_title_becomes_a_heading_without_candidates() {
+    let md = annotate_headings(
+        "MOHAVE COMMUNITY COLLEGE BIO181 **Table of Contents**\n\nEntry .... 3",
+        &[],
+    );
+    assert!(md.starts_with("# Table of Contents"), "{md}");
+}
+
+#[test]
 fn plain_first_line_title_before_a_heading_is_detected() {
     let title = span(0, 0, 80, "Field Guide 0");
     let mut heading = span(0, 20, 100, "1. Scope and purpose 0");

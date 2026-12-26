@@ -792,8 +792,26 @@ fn sanitize_existing_headings(markdown: &str) -> String {
         .join("\n")
 }
 
+fn add_toc_heading(markdown: &str) -> String {
+    let mut lines: Vec<String> = markdown.split('\n').map(str::to_owned).collect();
+    let has_toc = lines
+        .iter()
+        .any(|line| line.starts_with('#') && plain(line) == plain("Table of Contents"));
+    if !has_toc {
+        for line in &mut lines {
+            if !line.starts_with('#')
+                && (line.contains("**Table of Contents**") || line.trim() == "Table of Contents")
+            {
+                *line = "# Table of Contents".into();
+                break;
+            }
+        }
+    }
+    lines.join("\n")
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
-    let cleaned = sanitize_existing_headings(markdown);
+    let cleaned = add_toc_heading(&sanitize_existing_headings(markdown));
     let markdown = cleaned.as_str();
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let groups = rows(spans.to_vec(), base);
@@ -858,6 +876,11 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let dense_demote: std::collections::HashSet<String> = groups
         .iter()
         .filter(|row| heading_level(row, base).is_some() && row_size(row) < max_heading_size * 0.8)
+        .map(|row| plain(&join(row)))
+        .collect();
+    let large_heading_keys: std::collections::HashSet<String> = groups
+        .iter()
+        .filter(|row| heading_level(row, base).is_some() && row_size(row) >= max_heading_size * 0.8)
         .map(|row| plain(&join(row)))
         .collect();
     let suppress_small = has_large_heading && small_suspects.len() >= 8;
@@ -933,6 +956,9 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     }
     let markdown = lift_table_title(markdown, &headings);
     let mut content_lines = 0usize;
+    if suppress_small {
+        headings.retain(|(key, _)| !dense_demote.contains(key));
+    }
     let lines: Vec<String> = markdown
         .split('\n')
         .map(|line| {
@@ -949,7 +975,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 if labelled_caption(title)
                     || toc_entry(title)
                     || page_number
-                    || (suppress_small && dense_demote.contains(&plain(title)))
+                    || (suppress_small && !large_heading_keys.contains(&plain(title)))
                 {
                     title.to_owned()
                 } else {
@@ -991,7 +1017,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         })
         .flat_map(|rendered| rendered.split('\n').map(str::to_owned).collect::<Vec<_>>())
         .collect::<Vec<_>>();
-    merge_wrapped_headings(lines)
+    sanitize_existing_headings(&merge_wrapped_headings(lines))
 }
 
 pub fn render(spans: Row) -> String {
