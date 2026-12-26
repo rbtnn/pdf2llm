@@ -2,7 +2,9 @@ use super::{
     document::{merge_wrapped_md_tables, Config},
     drawio,
     graph::{Geometry, Node},
-    layout::{annotate_headings, merge_wrapped_headings, normalize_text, render, Span},
+    layout::{
+        annotate_headings, caption_tables, merge_wrapped_headings, normalize_text, render, Span,
+    },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
     Span {
@@ -23,6 +25,32 @@ fn wrapped_table_rows_merge_only_when_all_columns_continue() {
     );
     assert!(md.contains("| one and three | two and four |"), "{md}");
     assert!(md.contains("| Next | Row |"));
+}
+
+#[test]
+fn bold_header_recoverns_table_without_caption() {
+    let mut spans = Vec::new();
+    for (i, text) in ["Version", "Date", "Change", "Section"].iter().enumerate() {
+        let mut cell = span((i * 120) as u32, 0, 70, text);
+        cell.bold = true;
+        spans.push(cell);
+    }
+    for (row, values) in [
+        ["1.0", "April 30", "Original", "Intro"],
+        ["1.1", "June 3", "Clarity edits", "Chapter 1"],
+        ["1.2", "July 8", "Updates", "Chapter 2"],
+    ]
+    .iter()
+    .enumerate()
+    {
+        for (i, text) in values.iter().enumerate() {
+            spans.push(span((i * 120) as u32, 20 + row as u32 * 20, 70, text));
+        }
+    }
+    let tables = caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(tables[0].contains("| Version | Date | Change | Section |"));
+    assert!(tables[0].contains("| 1.2 | July 8 | Updates | Chapter 2 |"));
 }
 
 #[test]

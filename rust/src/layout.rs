@@ -1167,6 +1167,31 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
 }
 
 /// Extract spatial tables directly after table captions. The caller compares
+fn is_bold_header_row(row: &[Span], base: f64) -> bool {
+    let cells = split_cells(row, base);
+    if cells.len() < 3
+        || row.iter().any(|s| !s.bold || s.mono)
+        || row.windows(2).any(|p| p[1].x - p[0].right <= base * 0.5)
+    {
+        return false;
+    }
+    let size = row[0].size;
+    if size < base * 0.75
+        || size >= base * 2.
+        || row.iter().any(|s| (s.size - size).abs() > size * 0.08)
+    {
+        return false;
+    }
+    cells.iter().all(|cell| {
+        let text = join(cell);
+        text.split_whitespace().count() <= 6
+            && text.chars().count() <= 60
+            && !text.ends_with(['.', ';', ','])
+            && !is_table_caption(&text)
+            && !toc_entry(&text)
+    })
+}
+
 /// these candidates against existing Markdown tables before accepting one.
 pub fn caption_tables(spans: &[Span]) -> Vec<String> {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
@@ -1202,6 +1227,37 @@ pub fn caption_tables(spans: &[Span]) -> Vec<String> {
             }
         }
         if end - start < 2 {
+            continue;
+        }
+        let block: Vec<&[Span]> = groups[start..end].iter().map(Vec::as_slice).collect();
+        if let Some(table) = anchored_structure(&block, base, true) {
+            if table.contains("| --- |") {
+                result.push(table);
+            }
+        }
+    }
+    for (start, row) in groups.iter().enumerate() {
+        if !is_bold_header_row(row, base) {
+            continue;
+        }
+        let mut end = start + 1;
+        let mut previous_y = row[0].y;
+        while end < groups.len() {
+            let text = join(&groups[end]);
+            let gap = groups[end][0].y - previous_y;
+            if gap > base * 5. {
+                break;
+            }
+            if split_cells(&groups[end], base).len() == 1 && text.chars().count() > 60 {
+                break;
+            }
+            previous_y = groups[end][0].y;
+            end += 1;
+            if end - start >= 40 {
+                break;
+            }
+        }
+        if end - start < 3 {
             continue;
         }
         let block: Vec<&[Span]> = groups[start..end].iter().map(Vec::as_slice).collect();
