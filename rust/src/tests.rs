@@ -2,7 +2,7 @@ use super::{
     document::Config,
     drawio,
     graph::{Geometry, Node},
-    layout::{annotate_headings, normalize_text, render, Span},
+    layout::{annotate_headings, merge_wrapped_headings, normalize_text, render, Span},
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
     Span {
@@ -29,6 +29,25 @@ fn table_caption_allows_column_anchors_with_empty_cells() {
     assert!(md.contains("| Wide header |  |"), "{md}");
     assert!(md.contains("| A | B |"));
     assert!(md.contains("| 1 | 2 |"));
+}
+
+#[test]
+fn wrapped_heading_lines_join_across_blank_lines() {
+    let joined = merge_wrapped_headings(vec![
+        "# Upstage aims to enrich your business by providing".into(),
+        "".into(),
+        "# Easy-to-Apply AI solutions".into(),
+    ]);
+    assert_eq!(
+        joined,
+        "# Upstage aims to enrich your business by providing Easy-to-Apply AI solutions"
+    );
+    let separate = merge_wrapped_headings(vec![
+        "## Our Purpose".into(),
+        "".into(),
+        "## Our Mission".into(),
+    ]);
+    assert!(separate.contains("## Our Purpose\n\n## Our Mission"));
 }
 
 #[test]

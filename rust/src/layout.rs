@@ -547,32 +547,60 @@ fn wrapped_heading(previous: &str, next: &str) -> bool {
     if !previous.starts_with('#') || !next.starts_with('#') {
         return false;
     }
-    let last = previous
-        .trim_end()
+    let previous_level = previous.chars().take_while(|c| *c == '#').count();
+    let next_level = next.chars().take_while(|c| *c == '#').count();
+    if previous_level != next_level {
+        return false;
+    }
+    let tail = previous.trim_end();
+    let last = tail
         .split_whitespace()
         .last()
         .unwrap_or("")
         .trim_matches(|c: char| !c.is_alphabetic());
-    if !matches!(
+    let connector = matches!(
         last,
         "of" | "and" | "the" | "for" | "to" | "in" | "on" | "with" | "or" | "a" | "an"
-    ) {
-        return false;
+    );
+    let next_text = next.trim_start_matches('#').trim_start();
+    if connector && next_text.chars().next().is_some_and(|c| c.is_lowercase()) {
+        return true;
     }
-    next.trim_start_matches('#')
-        .trim_start()
-        .chars()
-        .next()
-        .is_some_and(|c| c.is_lowercase())
+    if tail.ends_with('.') {
+        let number = tail
+            .trim_end_matches('.')
+            .split_whitespace()
+            .last()
+            .unwrap_or("");
+        if !number.is_empty()
+            && number.len() <= 4
+            && number.chars().all(|c| c.is_ascii_alphanumeric())
+            && next_text.chars().next().is_some_and(|c| c.is_uppercase())
+        {
+            return true;
+        }
+    }
+    if !tail.ends_with('.') {
+        let last_word = tail.split_whitespace().last().unwrap_or("");
+        if last_word.chars().next().is_some_and(|c| c.is_lowercase()) {
+            return true;
+        }
+    }
+    false
 }
-fn merge_wrapped_headings(lines: Vec<String>) -> String {
+pub(crate) fn merge_wrapped_headings(lines: Vec<String>) -> String {
     let mut out: Vec<String> = Vec::new();
     for line in lines {
-        if let Some(previous) = out.last_mut() {
-            if wrapped_heading(previous, &line) {
-                previous.push(' ');
-                previous.push_str(line.trim_start_matches('#').trim_start());
-                continue;
+        if line.starts_with('#') {
+            if let Some(index) = out.iter().rposition(|s| !s.trim().is_empty()) {
+                if out[index + 1..].iter().all(|s| s.trim().is_empty())
+                    && wrapped_heading(&out[index], &line)
+                {
+                    out.truncate(index + 1);
+                    out[index].push(' ');
+                    out[index].push_str(line.trim_start_matches('#').trim_start());
+                    continue;
+                }
             }
         }
         out.push(line);
