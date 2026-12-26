@@ -3,7 +3,7 @@ use super::{
     drawio,
     graph::{Geometry, Node},
     layout::{
-        above_caption_tables, annotate_headings, caption_tables,
+        above_caption_tables, annotate_headings, caption_tables, column_heading_with_continuations,
         merge_lowercase_heading_continuations, merge_wrapped_headings, normalize_text, render,
         Span,
     },
@@ -37,6 +37,65 @@ fn flattened_table_text_is_removed_after_the_rebuilt_table() {
     assert!(cleaned.contains(table));
     assert!(!cleaned.contains("**alphabetical**"));
     assert!(cleaned.contains("Other body"));
+}
+
+#[test]
+fn three_column_headings_join_short_continuations_only() {
+    let mut head = Vec::new();
+    for (i, text) in [
+        "Comparison with Beauty Commerce",
+        "Comparison Case of Domestic Subscription",
+        "Education Content Platform PoC Case",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let x = [0, 200, 450][i];
+        let mut cell = span(x, 30, [80, 150, 180][i], text);
+        cell.size = 12.;
+        head.push(cell);
+    }
+    let mut next = Vec::new();
+    for (i, text) in [
+        "Recommendation Models",
+        "Platform Recommendation Model",
+        "Comparison of prediction rates of correct/incorrect",
+    ]
+    .iter()
+    .enumerate()
+    {
+        let x = [0, 200, 450][i];
+        let mut cell = span(x, 45, [80, 150, 180][i], text);
+        cell.size = 12.;
+        next.push(cell);
+    }
+    let groups = vec![
+        head,
+        next,
+        vec![span(0, 80, 100, "Body text")],
+        vec![span(0, 100, 100, "More body")],
+    ];
+    let labels = column_heading_with_continuations(&groups, 0, 12.).unwrap();
+    assert_eq!(
+        labels,
+        vec![
+            "Comparison with Beauty Commerce Recommendation Models",
+            "Comparison Case of Domestic Subscription Platform Recommendation Model",
+            "Education Content Platform PoC Case",
+        ]
+    );
+}
+
+#[test]
+fn long_heading_is_not_merged_with_next_heading() {
+    let first = format!("# {} performance data", "long heading word".repeat(8));
+    let joined = merge_wrapped_headings(vec![
+        first.clone(),
+        String::new(),
+        "# Next section heading".into(),
+    ]);
+    assert!(joined.contains(&first), "{joined}");
+    assert!(joined.contains("# Next section heading"), "{joined}");
 }
 
 #[test]

@@ -640,7 +640,7 @@ fn wrapped_heading(previous: &str, next: &str) -> bool {
             return true;
         }
     }
-    if !tail.ends_with('.') {
+    if !tail.ends_with('.') && tail.chars().count() < 100 {
         let last_word = tail.split_whitespace().last().unwrap_or("");
         if last_word.chars().next().is_some_and(|c| c.is_lowercase()) {
             return true;
@@ -786,8 +786,9 @@ fn column_heading_row(row: &[Span], base: f64) -> Option<Vec<String>> {
     for span in row {
         let text = span.text.trim();
         if text.is_empty()
-            || text.split_whitespace().count() > 4
-            || text.chars().count() > 60
+            || text.split_whitespace().count() > 6
+            || !text.chars().any(|c| c.is_alphabetic())
+            || text.chars().count() > 80
             || text.ends_with(['.', ';', ','])
             || labelled_caption(text)
             || toc_entry(text)
@@ -803,6 +804,9 @@ fn column_heading_is_table_header(groups: &[Vec<Span>], index: usize, base: f64)
     let Some(row) = groups.get(index) else {
         return false;
     };
+    if row_size(row) > base * 1.25 {
+        return false;
+    }
     let cells = split_cells(row, base);
     if cells.len() != 3 {
         return false;
@@ -902,6 +906,63 @@ fn heading_fragment(text: &str) -> bool {
             .chars()
             .all(|c| matches!(c, 'I' | 'V' | 'X' | 'L' | 'C' | 'D' | 'M'))
         && trimmed.ends_with('.')
+}
+
+pub(crate) fn column_heading_with_continuations(
+    groups: &[Vec<Span>],
+    index: usize,
+    base: f64,
+) -> Option<Vec<String>> {
+    let row = groups.get(index)?;
+    let mut labels = column_heading_row(row, base)?;
+    let cells = split_cells(row, base);
+    if cells.len() != labels.len() {
+        return None;
+    }
+    let anchors: Vec<f64> = cells.iter().map(|cell| cell[0].x).collect();
+    let spacing = anchors
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(f64::INFINITY, f64::min)
+        .max(base);
+    let size = row[0].size;
+    for next in groups.iter().skip(index + 1).take(2) {
+        let next_size = row_size(next);
+        if (next_size - size).abs() > size * 0.1 {
+            break;
+        }
+        let next_cells = split_cells(next, base);
+        if next_cells.len() < 2 {
+            break;
+        }
+        let mut additions = vec![String::new(); labels.len()];
+        for cell in next_cells {
+            let text = join(&cell);
+            let Some((column, anchor)) = anchors.iter().enumerate().min_by(|(_, a), (_, b)| {
+                (cell[0].x - **a)
+                    .abs()
+                    .partial_cmp(&(cell[0].x - **b).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            }) else {
+                continue;
+            };
+            if (cell[0].x - *anchor).abs() > spacing * 0.45
+                || text.split_whitespace().count() > 4
+                || text.chars().count() > 60
+                || text.ends_with(['.', ';', ',', ':'])
+            {
+                continue;
+            }
+            additions[column] = text;
+        }
+        for (label, addition) in labels.iter_mut().zip(additions) {
+            if !addition.is_empty() {
+                label.push(' ');
+                label.push_str(&addition);
+            }
+        }
+    }
+    Some(labels)
 }
 
 fn heading_level(row: &[Span], base: f64) -> Option<u8> {
@@ -1341,7 +1402,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
             (size >= base * 0.9
                 && size < max_heading_size * 0.75
                 && !column_heading_is_table_header(&groups, index, base))
-            .then(|| column_heading_row(row, base))
+            .then(|| column_heading_with_continuations(&groups, index, base))
             .flatten()
         })
         .collect();
@@ -1454,7 +1515,11 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 if labelled_caption(title)
                     || toc_entry(title)
                     || page_number
-                    || (suppress_small && !large_heading_keys.contains(&plain(title)))
+                    || (suppress_small
+                        && !large_heading_keys.contains(&plain(title))
+                        && !column_allowed
+                            .as_ref()
+                            .is_some_and(|allowed| allowed.contains(&plain(title))))
                     || (parallel_labels.contains(&plain(title))
                         && !column_allowed
                             .as_ref()
@@ -1477,14 +1542,23 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     return format!("# {}", unstyled(trimmed));
                 }
                 if let Some((_, title)) = headings.iter().find(|(key, _)| {
-                    *key == plain(line) && (!suppress_small || large_heading_keys.contains(key))
+                    *key == plain(line)
+                        && (!suppress_small
+                            || large_heading_keys.contains(key)
+                            || column_allowed
+                                .as_ref()
+                                .is_some_and(|allowed| allowed.contains(key)))
                 }) {
                     return format!("# {title}");
                 }
                 let split = headings
                     .iter()
                     .filter(|(key, title)| {
-                        (!suppress_small || large_heading_keys.contains(key))
+                        (!suppress_small
+                            || large_heading_keys.contains(key)
+                            || column_allowed
+                                .as_ref()
+                                .is_some_and(|allowed| allowed.contains(key)))
                             && trimmed.find(title).is_some_and(|pos| {
                                 trimmed[..pos]
                                     .chars()
