@@ -132,6 +132,11 @@ fn password_and_json_page_selection() {
         .unwrap()
         .contains("Blue widget"));
     assert!(!json.contains("sample-password") && !json.contains("Appendix"));
+    let spans = report["pages"][0]["spans"].as_array().unwrap();
+    assert!(!spans.is_empty());
+    for (id, span) in spans.iter().enumerate() {
+        assert_eq!(span["id"].as_u64(), Some(id as u64), "{span}");
+    }
     fs::remove_dir_all(dir).unwrap();
 }
 #[test]

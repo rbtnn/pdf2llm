@@ -13,6 +13,7 @@ fn text(x: f64, y: f64, s: &str) -> Span {
         size: 10.,
         bold: false,
         mono: false,
+        id: None,
         text: s.into(),
         confidence: None,
     }

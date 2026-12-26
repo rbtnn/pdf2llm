@@ -8,6 +8,8 @@ pub struct Span {
     pub size: f64,
     pub bold: bool,
     pub mono: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub id: Option<usize>,
     pub text: String,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub confidence: Option<f32>,
@@ -1890,9 +1892,7 @@ fn multiline_header_table(header: &[Span], rows: &[&[Span]], base: f64) -> Optio
                     .replace('|', "/"),
             );
         }
-        if values.first().is_some_and(|v| v.is_empty()) && values.iter().any(|v| !v.is_empty()) {
-            values.remove(0);
-        }
+        // Keep an empty leading cell: it still represents its column.
         lines.push(values.join(" | "));
     }
     if lines.len() < 4 {
@@ -2167,6 +2167,7 @@ pub fn from_pdf(text: &pdf_oxide::layout::TextSpan) -> Span {
         size: text.font_size.abs().max(1.) as f64,
         bold: text.font_weight.is_bold(),
         mono: text.is_monospace,
+        id: None,
         text: normalize_text(text.text.trim()),
         confidence: None,
     }

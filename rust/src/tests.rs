@@ -1,5 +1,8 @@
 use super::{
-    document::{merge_wrapped_md_tables, remove_caption_table_residue, Config},
+    document::{
+        merge_wrapped_md_tables, parse_markdown_tables, reconcile_tables,
+        remove_caption_table_residue, Cell, Config,
+    },
     drawio,
     graph::{Geometry, Node},
     layout::{
@@ -16,6 +19,7 @@ fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
         size: 10.,
         bold: false,
         mono: false,
+        id: None,
         text: s.into(),
         confidence: None,
     }
@@ -27,6 +31,47 @@ fn wrapped_table_rows_merge_only_when_all_columns_continue() {
     );
     assert!(md.contains("| one and three | two and four |"), "{md}");
     assert!(md.contains("| Next | Row |"));
+}
+
+#[test]
+fn markdown_tables_preserve_escaped_pipes_and_html_spans() {
+    let md = "Intro\n\n| Name | Value |\n| --- | --- |\n| A \\| B | 1 |\n\n              <table>\n<tr>\n<td colspan=\"2\">Header</td>\n<td rowspan=\"2\">Side &amp; left</td>\n</tr>\n              <tr>\n<td>A &lt; B</td>\n<td>done</td>\n</tr>\n</table>";
+    let tables = parse_markdown_tables(md);
+    assert_eq!(tables.len(), 2);
+    assert_eq!(tables[0][1][0].text, "A | B");
+    assert_eq!(tables[0][1][1].text, "1");
+    assert_eq!(tables[1][0][0].colspan, 2);
+    assert_eq!(tables[1][0][1].rowspan, 2);
+    assert_eq!(tables[1][0][1].text, "Side & left");
+    assert_eq!(tables[1][1][0].text, "A < B");
+}
+
+#[test]
+fn json_tables_use_matching_rich_spans_and_keep_other_markdown_tables() {
+    let cell = |text: &str, colspan, rowspan| Cell {
+        text: text.into(),
+        colspan,
+        rowspan,
+        span_ids: Vec::new(),
+    };
+    let rich = vec![vec![
+        vec![cell("A", 2, 1), cell("B", 1, 1)],
+        vec![cell("1", 1, 1), cell("2", 1, 1)],
+    ]];
+    let markdown = vec![
+        vec![
+            vec![cell("A", 1, 1), cell("B", 1, 1)],
+            vec![cell("1", 1, 1), cell("2", 1, 1)],
+        ],
+        vec![
+            vec![cell("Only markdown", 1, 1)],
+            vec![cell("row", 1, 1)],
+        ],
+    ];
+    let tables = reconcile_tables(markdown, rich);
+    assert_eq!(tables.len(), 2);
+    assert_eq!(tables[0][0][0].colspan, 2);
+    assert_eq!(tables[1][1][0].text, "row");
 }
 
 #[test]
@@ -273,6 +318,51 @@ fn multiline_cells_are_rebuilt_from_column_anchors() {
     );
     assert!(
         tables[0].contains("| 3. Third continued | Gamma |  | Benefit C |"),
+        "{}",
+        tables[0]
+    );
+}
+
+#[test]
+fn multiline_rows_keep_an_empty_leading_cell() {
+    let mut spans = Vec::new();
+    for (i, text) in ["Stage", "Function", "Explanation", "Benefit"]
+        .iter()
+        .enumerate()
+    {
+        let mut cell = span((i * 100) as u32, 0, 70, text);
+        cell.bold = true;
+        spans.push(cell);
+    }
+    let mut first = span(0, 20, 80, "1. First");
+    first.bold = true;
+    spans.extend([
+        first,
+        span(100, 20, 70, "Alpha"),
+        span(200, 20, 70, "Details A"),
+        span(300, 20, 70, "Benefit A"),
+        span(0, 35, 80, "continued"),
+    ]);
+    // A continuation group that starts in the second column must retain its
+    // empty first cell rather than shifting Beta into the Stage column.
+    spans.extend([
+        span(100, 70, 70, "Beta"),
+        span(200, 70, 70, "Details B"),
+        span(300, 70, 70, "Benefit B"),
+    ]);
+    let mut third = span(0, 120, 80, "3. Third");
+    third.bold = true;
+    spans.extend([
+        third,
+        span(0, 135, 80, "continued"),
+        span(100, 120, 70, "Gamma"),
+        span(200, 120, 70, "Details C"),
+        span(300, 120, 70, "Benefit C"),
+    ]);
+    let tables = caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(
+        tables[0].contains("|  | Beta | Details B | Benefit B |"),
         "{}",
         tables[0]
     );

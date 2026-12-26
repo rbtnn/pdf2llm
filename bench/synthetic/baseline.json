@@ -2,8 +2,8 @@
   "dev": {
     "split": "dev",
     "documents": 810,
-    "overall": 0.980933568348169,
-    "nid": 0.9628838317943003,
+    "overall": 0.9870348232835237,
+    "nid": 0.9811875966003645,
     "table_cell_f1": 0.9799168732502066,
     "table_detection_precision": 0.9901719901719902,
     "table_detection_recall": 0.9595238095238096,
@@ -75,8 +75,8 @@
       },
       "multiline_cells": {
         "documents": 60,
-        "overall": 0.9144754747452485,
-        "nid": 0.7434264242357455,
+        "overall": 0.9968424163725378,
+        "nid": 0.9905272491176134,
         "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
@@ -113,8 +113,8 @@
   "validation": {
     "split": "validation",
     "documents": 270,
-    "overall": 0.9823503996016187,
-    "nid": 0.9720654438191014,
+    "overall": 0.9851196336403213,
+    "nid": 0.9803731459352087,
     "table_cell_f1": 0.974985754985755,
     "table_detection_precision": 0.9632352941176471,
     "table_detection_recall": 0.9357142857142857,
@@ -186,8 +186,8 @@
       },
       "multiline_cells": {
         "documents": 20,
-        "overall": 0.9594561222849263,
-        "nid": 0.8783683668547788,
+        "overall": 0.9968407818074088,
+        "nid": 0.9905223454222265,
         "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },
@@ -224,8 +224,8 @@
   "holdout": {
     "split": "holdout",
     "documents": 270,
-    "overall": 0.9780780351031364,
-    "nid": 0.9665469776222813,
+    "overall": 0.9833395041215376,
+    "nid": 0.9823313846774847,
     "table_cell_f1": 0.9676871276871277,
     "table_detection_precision": 0.9629629629629629,
     "table_detection_recall": 0.9285714285714286,
@@ -297,8 +297,8 @@
       },
       "multiline_cells": {
         "documents": 20,
-        "overall": 0.9256321315344366,
-        "nid": 0.7768963946033096,
+        "overall": 0.9966619632828525,
+        "nid": 0.9899858898485576,
         "table_cell_f1": 1.0,
         "heading_f1": 1.0
       },

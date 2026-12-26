@@ -302,6 +302,7 @@ pub fn recognize(im: &RgbImage) -> Result<Vec<Span>> {
             size: (b - t) as f64,
             bold: false,
             mono: false,
+            id: None,
             text,
             confidence: Some(confidence),
         });

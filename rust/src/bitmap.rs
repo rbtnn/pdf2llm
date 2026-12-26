@@ -236,6 +236,7 @@ mod tests {
             confidence: Some(0.95),
             mono: false,
             bold: false,
+            id: None,
         };
         let matches = |name: &str, w: &crate::layout::Span| {
             caption_matches(name, [10, 0, 90, 80], std::slice::from_ref(w))

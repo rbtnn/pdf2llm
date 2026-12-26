@@ -1,0 +1,12 @@
+{
+  "engine": "pdf2llm-rust",
+  "documents": 200,
+  "overall": 0.8926151804175126,
+  "nid": 0.921122351850383,
+  "teds": 0.8220492879808718,
+  "mhs": 0.8370073520156776,
+  "nid_count": 200,
+  "teds_count": 42,
+  "mhs_count": 107,
+  "missing_predictions": 0
+}

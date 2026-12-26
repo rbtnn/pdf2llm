@@ -1,6 +1,32 @@
 # PDF 200文書のベンチマーク
 
-開発用の[合成PDFレイアウト評価](synthetic/README.md)を別に用意しています。表・見出し・段組み・負例を1,050件生成し、現在の実装を文書単位で評価できます。生成PDFと正解データはリポジトリに含めません。
+開発用の[合成PDFレイアウト評価](synthetic/README.md)を別に用意しています。現在の合成コーパスは1,350件（810 dev / 270 validation / 270 holdout）で、生成PDFと正解データはリポジトリに含めません。
+
+## 現行の回帰ゲート
+
+一般ベンチマークの最新の受け入れ基準は[general-baseline.json](general-baseline.json)に記録しています。
+
+```sh
+npm run bench:general -- \
+  --root /path/to/opendataloader-bench \
+  --cli rust/target/release/pdf2llm \
+  --out /tmp/pdf2llm-general-result.json
+```
+
+標準の評価条件は `--ocr never --no-images --no-diagrams` です。Overallの低下、NID/TEDS/MHSの0.001を超える低下、欠測を拒否します。
+
+合成ベンチマークは生成済みの `bench/synthetic/v3` を使い、次のように実行します。
+
+```sh
+npm run bench:synth -- \
+  --cli rust/target/release/pdf2llm \
+  --data bench/synthetic/v3 \
+  --work /tmp/p2l-synthetic-pred \
+  --out /tmp/p2l-synthetic-result.json
+npm run bench:synth:compare -- bench/synthetic/baseline.json /tmp/p2l-synthetic-result.json
+```
+
+この節より下の表は、v0.2.0時点の比較記録です。最新値は[quality-roadmap.md](../docs/plans/quality-roadmap.md)を参照してください。
 
 **[現行 Rust 版（v0.2.0）の測定結果](native.md)** · [測定値 JSON](native.json)
 

@@ -496,11 +496,13 @@ fn page_image(doc: &PdfDocument, index: usize) -> Result<RgbImage> {
     decode(&rendered.data)
 }
 
-#[derive(Serialize, Default)]
-struct Cell {
-    text: String,
-    colspan: u32,
-    rowspan: u32,
+#[derive(Serialize, Default, Clone, Debug, PartialEq, Eq)]
+pub(crate) struct Cell {
+    pub(crate) text: String,
+    pub(crate) colspan: u32,
+    pub(crate) rowspan: u32,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub(crate) span_ids: Vec<usize>,
 }
 
 fn compact_spatial_table(spatial: &str) -> bool {
@@ -1107,9 +1109,8 @@ fn merge_table_data(tables: Vec<Vec<Vec<Cell>>>) -> Vec<Vec<Vec<Cell>>> {
         .collect()
 }
 
-fn table_data(doc: &PdfDocument, index: usize, markdown: &str) -> Vec<Vec<Vec<Cell>>> {
-    let mut tables: Vec<_> = doc
-        .extract_tables(index)
+fn table_data(doc: &PdfDocument, index: usize) -> Vec<Vec<Vec<Cell>>> {
+    doc.extract_tables(index)
         .unwrap_or_default()
         .into_iter()
         .map(|table| {
@@ -1123,40 +1124,223 @@ fn table_data(doc: &PdfDocument, index: usize, markdown: &str) -> Vec<Vec<Vec<Ce
                             text: c.text,
                             colspan: c.colspan,
                             rowspan: c.rowspan,
+                            span_ids: Vec::new(),
                         })
                         .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>()
         })
         .filter(|t| t.len() >= 2)
-        .collect();
-    if tables.is_empty() {
-        // The text-only spatial fallback has no ruled-cell metadata.
-        let mut group = vec![];
-        for line in markdown.lines().chain(std::iter::once("")) {
-            if line.starts_with("| ") && line.ends_with('|') {
-                if !line.contains("---") {
-                    let row = line[1..line.len() - 1]
-                        .split(" | ")
-                        .map(|text| Cell {
-                            text: text.trim().replace("\\|", "|"),
-                            colspan: 1,
-                            rowspan: 1,
-                        })
-                        .collect::<Vec<_>>();
-                    if row.len() > 1 {
-                        group.push(row);
-                    }
-                }
+        .collect()
+}
+
+fn decode_html_text(input: &str) -> String {
+    input
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&amp;", "&")
+}
+
+fn tag_attribute(tag: &str, name: &str) -> Option<u32> {
+    let lower = tag.to_ascii_lowercase();
+    let needle = format!("{name}=");
+    let start = lower.find(&needle)? + needle.len();
+    let rest = tag[start..].trim_start();
+    let quote = *rest.as_bytes().first()?;
+    if quote == b'"' || quote == b'\'' {
+        let end = rest[1..].find(quote as char)?;
+        rest[1..1 + end].parse().ok()
+    } else {
+        rest.split(|c: char| c.is_whitespace() || c == '>')
+            .next()?
+            .parse()
+            .ok()
+    }
+}
+
+fn parse_html_table(block: &str) -> Vec<Vec<Cell>> {
+    let lower = block.to_ascii_lowercase();
+    let mut rows = Vec::new();
+    let mut position = 0usize;
+    while let Some(relative) = lower[position..].find("<tr") {
+        let start = position + relative;
+        let Some(open_end) = lower[start..].find('>') else {
+            break;
+        };
+        let open_end = start + open_end;
+        let Some(close_relative) = lower[open_end + 1..].find("</tr>") else {
+            break;
+        };
+        let close = open_end + 1 + close_relative;
+        let row = &block[open_end + 1..close];
+        let row_lower = &lower[open_end + 1..close];
+        let mut cells = Vec::new();
+        let mut cursor = 0usize;
+        loop {
+            let td = row_lower[cursor..].find("<td").map(|i| cursor + i);
+            let th = row_lower[cursor..].find("<th").map(|i| cursor + i);
+            let Some(cell_start) = (match (td, th) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (Some(a), None) => Some(a),
+                (None, Some(b)) => Some(b),
+                (None, None) => None,
+            }) else {
+                break;
+            };
+            let Some(tag_end_relative) = row_lower[cell_start..].find('>') else {
+                break;
+            };
+            let tag_end = cell_start + tag_end_relative;
+            let tag = &row[cell_start..=tag_end];
+            let close_tag = if row_lower[cell_start..].starts_with("<td") {
+                "</td>"
             } else {
-                if group.len() >= 2 {
-                    tables.push(std::mem::take(&mut group));
+                "</th>"
+            };
+            let content_start = tag_end + 1;
+            let Some(close_relative) = row_lower[content_start..].find(close_tag) else {
+                break;
+            };
+            let content_end = content_start + close_relative;
+            cells.push(Cell {
+                text: decode_html_text(&row[content_start..content_end])
+                    .trim()
+                    .to_owned(),
+                colspan: tag_attribute(tag, "colspan").unwrap_or(1).max(1),
+                rowspan: tag_attribute(tag, "rowspan").unwrap_or(1).max(1),
+                span_ids: Vec::new(),
+            });
+            cursor = content_end + close_tag.len();
+        }
+        if !cells.is_empty() {
+            rows.push(cells);
+        }
+        position = close + "</tr>".len();
+    }
+    rows
+}
+
+fn split_pipe_cells(line: &str) -> Vec<Cell> {
+    let text = line.trim();
+    let text = text.strip_prefix('|').unwrap_or(text);
+    let text = text.strip_suffix('|').unwrap_or(text);
+    let mut cells = Vec::new();
+    let mut current = String::new();
+    let mut backslashes = 0usize;
+    for ch in text.chars() {
+        if ch == '|' && backslashes % 2 == 0 {
+            cells.push(Cell {
+                text: current.trim().replace("\\|", "|"),
+                colspan: 1,
+                rowspan: 1,
+                span_ids: Vec::new(),
+            });
+            current.clear();
+        } else {
+            current.push(ch);
+        }
+        backslashes = if ch == '\\' {
+            backslashes + 1
+        } else {
+            0
+        };
+    }
+    cells.push(Cell {
+        text: current.trim().replace("\\|", "|"),
+        colspan: 1,
+        rowspan: 1,
+        span_ids: Vec::new(),
+    });
+    cells
+}
+
+fn pipe_separator(line: &str) -> bool {
+    let text = line.trim();
+    text.starts_with('|')
+        && text.contains('-')
+        && text
+            .chars()
+            .all(|c| matches!(c, '|' | '-' | ':' | ' ' | '\t'))
+}
+
+pub(crate) fn parse_markdown_tables(markdown: &str) -> Vec<Vec<Vec<Cell>>> {
+    let lines: Vec<&str> = markdown.lines().collect();
+    let mut tables = Vec::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let trimmed = lines[i].trim_start();
+        if trimmed.starts_with("<table") {
+            let mut block = String::new();
+            while i < lines.len() {
+                block.push_str(lines[i]);
+                block.push('\n');
+                let done = lines[i].contains("</table>");
+                i += 1;
+                if done {
+                    break;
                 }
-                group.clear();
             }
+            let table = parse_html_table(&block);
+            if !table.is_empty() {
+                tables.push(table);
+            }
+        } else if trimmed.starts_with('|')
+            && i + 1 < lines.len()
+            && pipe_separator(lines[i + 1])
+        {
+            let mut table = vec![split_pipe_cells(lines[i])];
+            i += 2;
+            while i < lines.len()
+                && lines[i].trim_start().starts_with('|')
+                && !pipe_separator(lines[i])
+            {
+                table.push(split_pipe_cells(lines[i]));
+                i += 1;
+            }
+            if !table.is_empty() {
+                tables.push(table);
+            }
+        } else {
+            i += 1;
         }
     }
     tables
+}
+
+fn tables_match(a: &[Vec<Cell>], b: &[Vec<Cell>]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|(left, right)| {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(a, b)| layout::plain(&a.text) == layout::plain(&b.text))
+        })
+}
+
+pub(crate) fn reconcile_tables(
+    markdown_tables: Vec<Vec<Vec<Cell>>>,
+    rich_tables: Vec<Vec<Vec<Cell>>>,
+) -> Vec<Vec<Vec<Cell>>> {
+    let mut used = vec![false; rich_tables.len()];
+    markdown_tables
+        .into_iter()
+        .map(|table| {
+            let found = rich_tables
+                .iter()
+                .enumerate()
+                .position(|(i, rich)| !used[i] && tables_match(rich, &table));
+            match found {
+                Some(index) => {
+                    used[index] = true;
+                    rich_tables[index].clone()
+                }
+                None => table,
+            }
+        })
+        .collect()
 }
 
 fn descriptions(doc: &PdfDocument, count: usize) -> Vec<Vec<String>> {
@@ -1242,6 +1426,9 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             })
             .filter(|s| !s.text.is_empty())
             .collect();
+        for (id, span) in p.spans.iter_mut().enumerate() {
+            span.id = Some(id);
+        }
         p.markdown = doc
             .to_markdown(index, &opts)
             .unwrap_or_else(|e| {
@@ -1274,7 +1461,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
         } else {
             Vec::new()
         };
-        let (markdown, vector_used) = apply_vector_tables(&p.markdown, &vector_tables);
+        let (markdown, _vector_used) = apply_vector_tables(&p.markdown, &vector_tables);
         p.markdown = markdown
             .replace("\\~", "~")
             .replace("\\#", "#")
@@ -1294,28 +1481,28 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             }
         }
         if cfg.tables && cfg.json {
-            p.tables = if vector_used {
-                vector_tables
-                    .iter()
-                    .map(|t| {
-                        t.rows
-                            .iter()
-                            .map(|row| {
-                                row.iter()
-                                    .map(|cell| Cell {
-                                        text: cell.text.clone(),
-                                        colspan: cell.colspan,
-                                        rowspan: cell.rowspan,
-                                    })
-                                    .collect()
-                            })
-                            .collect()
-                    })
-                    .collect()
-            } else {
-                table_data(&doc, index, &p.markdown)
-            };
-            p.tables = merge_table_data(p.tables);
+            let mut rich: Vec<Vec<Vec<Cell>>> = vector_tables
+                .iter()
+                .map(|t| {
+                    t.rows
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|cell| Cell {
+                                    text: cell.text.clone(),
+                                    colspan: cell.colspan,
+                                    rowspan: cell.rowspan,
+                                    span_ids: cell.span_ids.clone(),
+                                })
+                                .collect()
+                        })
+                        .collect()
+                })
+                .collect();
+            rich.extend(table_data(&doc, index));
+            rich = merge_table_data(rich);
+            let markdown_tables = parse_markdown_tables(&p.markdown);
+            p.tables = reconcile_tables(markdown_tables, rich);
         }
         if let Some(alt) = descriptions.get_mut(index) {
             p.figure_alt = std::mem::take(alt);

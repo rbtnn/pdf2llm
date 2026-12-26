@@ -12,7 +12,11 @@
     "postinstall": "node scripts/prepare-site.mjs",
     "prepare-site": "node scripts/prepare-site.mjs",
     "test": "node tests/make-fixtures.mjs && node --test tests/*.test.mjs && node tests/run.mjs",
-    "test:browser": "node tests/browser-check.mjs"
+    "test:browser": "node tests/browser-check.mjs",
+    "bench:general": "python3 bench/general.py",
+    "bench:synth": "python3 bench/synthetic/evaluate.py",
+    "bench:synth:compare": "python3 bench/synthetic/compare.py",
+    "test:bench": "python3 -m unittest discover -s bench -p 'test_general.py' && python3 -m unittest discover -s bench/synthetic -p 'test_*.py'"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",
