@@ -1189,6 +1189,124 @@ fn is_bold_header_row(row: &[Span], base: f64) -> bool {
     })
 }
 
+fn multiline_header_table(header: &[Span], rows: &[&[Span]], base: f64) -> Option<String> {
+    let header_cells = split_cells(header, base);
+    if header_cells.len() < 3 {
+        return None;
+    }
+    let anchors: Vec<f64> = header_cells.iter().map(|c| c[0].x).collect();
+    let column = |span: &Span| -> usize {
+        anchors
+            .iter()
+            .enumerate()
+            .min_by(|(_, a), (_, b)| {
+                (span.x - **a)
+                    .abs()
+                    .partial_cmp(&(span.x - **b).abs())
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .map(|(i, _)| i)
+            .unwrap_or(0)
+    };
+    let mut label_ys = Vec::new();
+    for row in rows {
+        if row
+            .iter()
+            .any(|s| column(s) <= 1 && !s.text.trim().is_empty())
+        {
+            label_ys.push(row[0].y);
+        }
+    }
+    label_ys.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    label_ys.dedup();
+    let label_line_count = label_ys.len();
+    let mut merged_starts: Vec<f64> = Vec::new();
+    let mut last_label_y = f64::NEG_INFINITY;
+    for y in label_ys {
+        if merged_starts.is_empty() || y - last_label_y > base * 3. {
+            merged_starts.push(y);
+        }
+        last_label_y = y;
+    }
+    if merged_starts.len() < 2 || label_line_count <= merged_starts.len() {
+        return None;
+    }
+    let has_numbered_start = rows.iter().any(|row| {
+        row.iter().any(|s| {
+            let text = s.text.trim();
+            column(s) == 0
+                && text.chars().next().is_some_and(|c| c.is_ascii_digit())
+                && text.chars().take_while(|c| c.is_ascii_digit()).count() <= 2
+                && text.chars().nth(1).is_some_and(|c| c == '.' || c == ')')
+        })
+    });
+    if !has_numbered_start {
+        return None;
+    }
+    let mut cells = vec![vec![Vec::new(); anchors.len()]; merged_starts.len()];
+    for row in rows {
+        let y = row[0].y;
+        let row_index = merged_starts
+            .iter()
+            .rposition(|start| y + base >= *start)
+            .unwrap_or(0);
+        let mut grouped: Vec<Vec<&Span>> = vec![Vec::new(); anchors.len()];
+        for span in *row {
+            if span.text.trim().is_empty() {
+                continue;
+            }
+            grouped[column(span)].push(span);
+        }
+        for (col, spans) in grouped.into_iter().enumerate() {
+            if spans.is_empty() {
+                continue;
+            }
+            let text = spans
+                .iter()
+                .map(|s| s.text.trim())
+                .collect::<Vec<_>>()
+                .join(" ");
+            cells[row_index][col].push((y, text));
+        }
+    }
+    let mut lines = vec![header_cells
+        .iter()
+        .map(|c| join(c).replace('|', "/"))
+        .collect::<Vec<_>>()
+        .join(" | ")];
+    for row in &mut cells {
+        let mut values = Vec::new();
+        for lines_in_cell in row {
+            lines_in_cell
+                .sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap_or(std::cmp::Ordering::Equal));
+            values.push(
+                lines_in_cell
+                    .iter()
+                    .map(|(_, text)| text.trim())
+                    .filter(|text| !text.is_empty())
+                    .collect::<Vec<_>>()
+                    .join(" ")
+                    .replace('|', "/"),
+            );
+        }
+        if values.first().is_some_and(|v| v.is_empty()) && values.iter().any(|v| !v.is_empty()) {
+            values.remove(0);
+        }
+        lines.push(values.join(" | "));
+    }
+    if lines.len() < 4 {
+        return None;
+    }
+    let columns = lines[0].matches('|').count() + 1;
+    let mut out = Vec::new();
+    out.push(format!("| {} |", lines[0]));
+    out.push(format!("| {} |", vec!["---"; columns].join(" | ")));
+    for line in lines.into_iter().skip(1) {
+        out.push(format!("| {} |", line));
+    }
+    Some(out.join("\n"))
+}
+
 /// these candidates against existing Markdown tables before accepting one.
 pub fn caption_tables(spans: &[Span]) -> Vec<String> {
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
@@ -1258,7 +1376,46 @@ pub fn caption_tables(spans: &[Span]) -> Vec<String> {
             continue;
         }
         let block: Vec<&[Span]> = groups[start..end].iter().map(Vec::as_slice).collect();
-        if let Some(table) = anchored_structure(&block, base, true) {
+        let anchored = anchored_structure(&block, base, true);
+
+        let mut multi_end = start + 1;
+        let mut multi_previous_y = row[0].y;
+        while multi_end < groups.len() {
+            let text = join(&groups[multi_end]);
+            let gap = groups[multi_end][0].y - multi_previous_y;
+            if gap > base * 8. {
+                break;
+            }
+            if split_cells(&groups[multi_end], base).len() == 1
+                && text.chars().count() > 60
+                && (groups[multi_end][0].x - row[0].x).abs() < base * 2.
+            {
+                break;
+            }
+            multi_previous_y = groups[multi_end][0].y;
+            multi_end += 1;
+            if multi_end - start >= 80 {
+                break;
+            }
+        }
+        let multi_block: Vec<&[Span]> = groups[start + 1..multi_end]
+            .iter()
+            .map(Vec::as_slice)
+            .collect();
+        let multiline = multiline_header_table(row, &multi_block, base);
+        let table = match (anchored, multiline) {
+            (Some(a), Some(m)) => {
+                if a.lines().count() <= 4 || m.lines().count() <= a.lines().count() {
+                    Some(m)
+                } else {
+                    Some(a)
+                }
+            }
+            (Some(a), None) => Some(a),
+            (None, Some(m)) => Some(m),
+            (None, None) => None,
+        };
+        if let Some(table) = table {
             if table.contains("| --- |") {
                 result.push(table);
             }

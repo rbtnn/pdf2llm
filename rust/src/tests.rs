@@ -28,6 +28,56 @@ fn wrapped_table_rows_merge_only_when_all_columns_continue() {
 }
 
 #[test]
+fn multiline_cells_are_rebuilt_from_column_anchors() {
+    let mut spans = Vec::new();
+    for (i, text) in ["Stage", "Function", "Explanation", "Benefit"]
+        .iter()
+        .enumerate()
+    {
+        let mut cell = span((i * 100) as u32, 0, 70, text);
+        cell.bold = true;
+        spans.push(cell);
+    }
+    let mut first = span(0, 20, 80, "1. First");
+    first.bold = true;
+    spans.extend([
+        first,
+        span(100, 20, 70, "Alpha"),
+        span(200, 20, 70, "Details A"),
+        span(300, 20, 70, "Benefit A"),
+    ]);
+    let mut second = span(0, 70, 80, "2. Second");
+    second.bold = true;
+    spans.extend([
+        second,
+        span(0, 85, 80, "continued"),
+        span(100, 70, 70, "Beta"),
+        span(200, 70, 70, "Details B"),
+        span(300, 68, 70, "Benefit B"),
+    ]);
+    let mut third = span(0, 120, 80, "3. Third");
+    third.bold = true;
+    spans.extend([
+        third,
+        span(0, 135, 80, "continued"),
+        span(100, 120, 70, "Gamma"),
+        span(300, 120, 70, "Benefit C"),
+    ]);
+    let tables = caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(
+        tables[0].contains("| 2. Second continued | Beta | Details B | Benefit B |"),
+        "{}",
+        tables[0]
+    );
+    assert!(
+        tables[0].contains("| 3. Third continued | Gamma |  | Benefit C |"),
+        "{}",
+        tables[0]
+    );
+}
+
+#[test]
 fn bold_header_recoverns_table_without_caption() {
     let mut spans = Vec::new();
     for (i, text) in ["Version", "Date", "Change", "Affected"].iter().enumerate() {
