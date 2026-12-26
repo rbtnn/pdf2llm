@@ -1108,7 +1108,7 @@ fn continuation_cell(previous: &str, next: &str) -> bool {
     }
     let last = a.split_whitespace().last().unwrap_or("");
     let next_first = b.chars().next();
-    let next_lower = next_first.is_some_and(|c| c.is_lowercase() || c.is_ascii_digit());
+    let next_lower = next_first.is_some_and(|c| c.is_lowercase());
     let next_word = next_first.is_some_and(|c| c.is_alphabetic() || c.is_ascii_digit());
     (last.chars().next().is_some_and(|c| c.is_lowercase()) && next_lower)
         || (a.ends_with([',', ';', '/', '-']) && next_word)
@@ -1147,6 +1147,67 @@ fn merge_text_rows(mut rows: Vec<Vec<String>>) -> Vec<Vec<String>> {
         out.push(row);
     }
     out
+}
+
+fn table_cells(line: &str) -> Vec<String> {
+    line.trim()
+        .trim_matches('|')
+        .split('|')
+        .map(|cell| cell.trim().to_owned())
+        .collect()
+}
+
+fn prose_like_row(cells: &[String]) -> bool {
+    let words: usize = cells.iter().map(|cell| cell.split_whitespace().count()).sum();
+    let populated = cells.iter().filter(|cell| !cell.trim().is_empty()).count();
+    let colon_end = cells
+        .iter()
+        .filter(|cell| !cell.trim().is_empty())
+        .last()
+        .is_some_and(|cell| cell.trim_end().trim_end_matches(['*', '_']).ends_with(':'));
+    populated >= 2 && colon_end && words >= 8
+}
+
+fn short_header_row(cells: &[String]) -> bool {
+    let populated = cells.iter().filter(|cell| !cell.trim().is_empty()).count();
+    populated >= 2
+        && cells.iter().all(|cell| {
+            let text = cell.trim();
+            text.is_empty()
+                || (text.split_whitespace().count() <= 3
+                    && text.chars().count() <= 40
+                    && !text.ends_with(['.', ';', ':']))
+        })
+}
+
+/// A Markdown table whose first row is a sentence followed by a real header row
+/// (for example a table caption continuation captured as the header) should
+/// keep the sentence as prose above the table.
+pub(crate) fn trim_table_leading_prose(markdown: &str) -> String {
+    let lines: Vec<&str> = markdown.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        if i + 2 < lines.len()
+            && lines[i].trim_start().starts_with('|')
+            && lines[i + 1].contains("---")
+            && lines[i + 2].trim_start().starts_with('|')
+        {
+            let header = table_cells(lines[i]);
+            let first_body = table_cells(lines[i + 2]);
+            if prose_like_row(&header) && short_header_row(&first_body) {
+                out.push(header.join(" "));
+                out.push(String::new());
+                out.push(format!("| {} |", first_body.join(" | ")));
+                out.push(lines[i + 1].to_owned());
+                i += 3;
+                continue;
+            }
+        }
+        out.push(lines[i].to_owned());
+        i += 1;
+    }
+    out.join("\n")
 }
 
 pub(crate) fn merge_wrapped_md_tables(markdown: &str) -> String {
@@ -1592,6 +1653,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
             p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
             p.markdown = layout::promote_pair_chart_headings(&p.markdown, &p.spans);
             p.markdown = layout::demote_page_headers(&p.markdown, &p.spans, height);
+            p.markdown = trim_table_leading_prose(&p.markdown);
             p.markdown = merge_wrapped_md_tables(&p.markdown);
             if cfg.tables {
                 let candidates = layout::caption_tables(&p.spans);

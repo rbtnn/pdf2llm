@@ -360,48 +360,89 @@ fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool, wide: bool) -
         return None;
     }
     let rows: Vec<Vec<&[Span]>> = block.iter().map(|r| split_cells(r, base)).collect();
-    let mut starts: Vec<(f64, usize)> = Vec::new();
+    let tol = base * 0.9;
+    let cluster = |positions: &[(f64, usize)]| -> Vec<f64> {
+        let mut values = positions.to_vec();
+        values.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut clusters: Vec<(f64, Vec<usize>)> = Vec::new();
+        for (x, ri) in values {
+            if let Some((mean, members)) = clusters.last_mut() {
+                if (x - *mean).abs() <= tol {
+                    let n = members.len() as f64;
+                    *mean = (*mean * n + x) / (n + 1.);
+                    members.push(ri);
+                    continue;
+                }
+            }
+            clusters.push((x, vec![ri]));
+        }
+        let mut anchors = Vec::new();
+        for (x, mut members) in clusters {
+            members.sort_unstable();
+            members.dedup();
+            if members.len() >= 2 {
+                anchors.push(x);
+            }
+        }
+        anchors
+    };
+    let mut starts = Vec::new();
+    let mut centers = Vec::new();
     for (ri, row) in rows.iter().enumerate() {
         for cell in row {
             starts.push((cell[0].x, ri));
+            let center = (cell[0].x + cell.last().unwrap().right) * 0.5;
+            centers.push((center, ri));
         }
     }
-    starts.sort_by(|a, b| a.0.total_cmp(&b.0));
-    let tol = base * 0.9;
-    let mut clusters: Vec<(f64, Vec<usize>)> = Vec::new();
-    for (x, ri) in starts {
-        if let Some((mean, members)) = clusters.last_mut() {
-            if (x - *mean).abs() <= tol {
-                let n = members.len() as f64;
-                *mean = (*mean * n + x) / (n + 1.);
-                members.push(ri);
-                continue;
-            }
-        }
-        clusters.push((x, vec![ri]));
-    }
-    let mut anchors = Vec::new();
-    for (x, mut members) in clusters {
-        members.sort_unstable();
-        members.dedup();
-        if members.len() >= 2 {
-            anchors.push(x);
-        }
-    }
+    let start_anchors = cluster(&starts);
+    let center_anchors = cluster(&centers);
+    let max_cells = rows.iter().map(Vec::len).max().unwrap_or(0);
+    // Only fall back to centre-based anchors when left edges failed to recover
+    // the column count present in the widest row (centred headers/data).
+    let use_centers = start_anchors.len() < max_cells
+        && center_anchors.len() >= max_cells
+        && center_anchors.len() >= 2
+        && (wide || center_anchors.len() <= 4)
+        && center_anchors.len() <= 10;
+    let anchors = if use_centers { center_anchors } else { start_anchors };
     if anchors.len() < 2 || (!wide && anchors.len() > 4) || anchors.len() > 10 {
         return None;
     }
     let n = anchors.len();
+    let min_spacing = anchors
+        .windows(2)
+        .map(|pair| pair[1] - pair[0])
+        .fold(f64::INFINITY, f64::min)
+        .max(base);
     let mut grid: Vec<Vec<Vec<&Span>>> = vec![vec![Vec::new(); n]; block.len()];
     for (ri, cells) in rows.iter().enumerate() {
+        // Centered header cells can start far from left-aligned data columns.
+        // Allow the first row (a short header) a wider nearest-anchor radius.
+        let header_row = ri == 0
+            && cells.iter().all(|cell| {
+                let text = join(cell);
+                !text.trim().is_empty()
+                    && text.split_whitespace().count() <= 4
+                    && text.chars().count() <= 60
+            });
+        let limit = if header_row {
+            tol * (1.5f64).max(min_spacing * 0.5)
+        } else {
+            tol * 1.5
+        };
         for cell in cells {
-            let x = cell[0].x;
+            let x = if use_centers {
+                (cell[0].x + cell.last().unwrap().right) * 0.5
+            } else {
+                cell[0].x
+            };
             let j = anchors
                 .iter()
                 .enumerate()
                 .min_by(|a, b| (x - a.1).abs().total_cmp(&(x - b.1).abs()))?
                 .0;
-            if (x - anchors[j]).abs() <= tol * 1.5 {
+            if (x - anchors[j]).abs() <= limit {
                 grid[ri][j].extend(cell.iter());
             }
         }
@@ -473,6 +514,22 @@ fn anchored_structure(block: &[&[Span]], base: f64, relaxed: bool, wide: bool) -
                 .collect::<Vec<_>>()
                 .join("\n\n"),
         );
+    }
+    // A caption followed by ordinary prose can align into accidental columns.
+    // Reject blocks whose populated cells are overwhelmingly long sentences
+    // unless the first row is a short header row.
+    let long_cells = all
+        .iter()
+        .filter(|s| s.split_whitespace().count() >= 5)
+        .count();
+    let short_first_row = texts.first().is_some_and(|row| {
+        row.iter().all(|cell| {
+            cell.trim().is_empty() || cell.split_whitespace().count() <= 4
+        })
+    });
+    if relaxed && n <= 4 && block.len() >= 4 && !short_first_row && long_cells * 10 >= all.len() * 5
+    {
+        return None;
     }
     if texts
         .iter()
@@ -825,6 +882,39 @@ fn join_immediate_heading_continuations(lines: Vec<String>) -> Vec<String> {
     out
 }
 
+fn merge_ampersand_headings(lines: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        if lines[i].starts_with('#') {
+            let mut j = i + 1;
+            while j < lines.len() && lines[j].trim().is_empty() {
+                j += 1;
+            }
+            if j < lines.len() && lines[j].trim() == "&" {
+                let mut k = j + 1;
+                while k < lines.len() && lines[k].trim().is_empty() {
+                    k += 1;
+                }
+                if k < lines.len() && lines[k].starts_with('#') {
+                    let level = lines[i].chars().take_while(|c| *c == '#').count();
+                    let next_level = lines[k].chars().take_while(|c| *c == '#').count();
+                    if level == next_level {
+                        let left = lines[i].trim_start_matches('#').trim();
+                        let right = lines[k].trim_start_matches('#').trim();
+                        out.push(format!("{} {} & {}", "#".repeat(level), left, right));
+                        i = k + 1;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(lines[i].clone());
+        i += 1;
+    }
+    out
+}
+
 pub(crate) fn merge_wrapped_headings(lines: Vec<String>) -> String {
     let lines = join_immediate_heading_continuations(lines);
     let mut out: Vec<String> = Vec::new();
@@ -1144,6 +1234,37 @@ pub(crate) fn column_heading_with_continuations(
     Some(labels)
 }
 
+fn date_only_heading(text: &str) -> bool {
+    let trimmed = text.trim().trim_matches(['*', '_', '`']);
+    let words: Vec<&str> = trimmed.split_whitespace().collect();
+    if !(2..=3).contains(&words.len()) {
+        return false;
+    }
+    let month = matches!(
+        words[0].trim_end_matches(',').to_ascii_lowercase().as_str(),
+        "january"
+            | "february"
+            | "march"
+            | "april"
+            | "may"
+            | "june"
+            | "july"
+            | "august"
+            | "september"
+            | "october"
+            | "november"
+            | "december"
+    );
+    if !month {
+        return false;
+    }
+    let year = words
+        .last()
+        .map(|word| word.trim_matches(|c: char| !c.is_ascii_digit()))
+        .filter(|word| word.len() == 4 && word.chars().all(|c| c.is_ascii_digit()));
+    year.is_some()
+}
+
 fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let size = row_size(row);
     let mono = row.iter().all(|s| s.mono);
@@ -1153,7 +1274,7 @@ fn heading_level(row: &[Span], base: f64) -> Option<u8> {
         && text
             .chars()
             .all(|c| c.is_ascii_digit() || c.is_whitespace());
-    if labelled_caption(&text) || toc_entry(&text) || page_number {
+    if labelled_caption(&text) || toc_entry(&text) || page_number || date_only_heading(&text) {
         return None;
     }
     let numbered = numbered_heading(&text) && size >= base * 1.05;
@@ -1322,6 +1443,7 @@ fn sanitize_existing_headings(markdown: &str) -> String {
             if labelled_caption(title)
                 || toc_entry(title)
                 || page_number
+                || date_only_heading(title)
                 || starts_lower
                 || heading_fragment(title)
                 || (in_toc && trailing_page_number(title))
@@ -1686,10 +1808,16 @@ fn small_bold_headings(
             continue;
         };
         let mut parts = vec![first_text];
-        let mut last_y = groups[i][0].y;
+        let bold_y = |row: &[Span]| {
+            row.iter()
+                .filter(|span| span.bold && !span.text.trim().is_empty())
+                .map(|span| span.y)
+                .fold(f64::INFINITY, f64::min)
+        };
+        let mut last_y = bold_y(&groups[i]);
         let mut j = i + 1;
         while j < groups.len() {
-            let next_y = groups[j][0].y;
+            let next_y = bold_y(&groups[j]);
             if next_y - last_y > size * 1.8 {
                 break;
             }
@@ -1785,21 +1913,108 @@ fn small_bold_headings(
     out
 }
 
+fn promote_multiline_headings(markdown: &str, headings: &[(String, String)]) -> String {
+    let lines: Vec<&str> = markdown.split('\n').collect();
+    let mut out: Vec<String> = Vec::new();
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = lines[i];
+        let trimmed = line.trim_start();
+        if !trimmed.starts_with('#') && !line.trim().is_empty() {
+            let line_key = plain(line);
+            if line_key.chars().count() >= 10 {
+                if let Some((key, title)) = headings
+                    .iter()
+                    .find(|(key, _)| key.len() > line_key.len() && key.starts_with(&line_key))
+                {
+                    let mut combined = line_key.clone();
+                    let mut j = i + 1;
+                    while j < lines.len() && combined.chars().count() < key.chars().count() {
+                        if lines[j].trim().is_empty() {
+                            j += 1;
+                            continue;
+                        }
+                        let next_key = plain(lines[j]);
+                        if next_key.is_empty() {
+                            break;
+                        }
+                        combined.push_str(&next_key);
+                        j += 1;
+                    }
+                    if combined == *key {
+                        out.push(format!("# {title}"));
+                        i = j;
+                        continue;
+                    }
+                }
+            }
+        }
+        out.push(line.to_owned());
+        i += 1;
+    }
+    out.join("\n")
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     let cleaned = sanitize_existing_headings(&add_toc_heading(markdown));
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let groups = rows(spans.to_vec(), base);
     let split = split_fragment_headings(&cleaned, &groups, base);
     let markdown = split.as_str();
-    let mut headings: Vec<(String, String)> = groups
-        .iter()
-        .filter(|row| heading_level(row, base).is_some())
-        .map(|row| {
-            let title = join(row);
-            (plain(&title), title)
-        })
-        .filter(|(key, _)| !key.is_empty())
-        .collect();
+    let mut headings: Vec<(String, String)> = Vec::new();
+    let mut gi = 0usize;
+    while gi < groups.len() {
+        let row = &groups[gi];
+        if heading_level(row, base).is_some() {
+            let size = row_size(row);
+            let x0 = row.first().map(|s| s.x).unwrap_or(0.);
+            let mut title = join(row);
+            let mut gj = gi + 1;
+            if size >= base * 1.8 {
+                let mut last_y = row[0].y;
+                while gj < groups.len() {
+                    let next = &groups[gj];
+                    if heading_level(next, base).is_none() {
+                        break;
+                    }
+                    let next_size = row_size(next);
+                    if (next_size - size).abs() > size * 0.12 {
+                        break;
+                    }
+                    let next_x = next.first().map(|s| s.x).unwrap_or(0.);
+                    if (next_x - x0).abs() > base * 2. {
+                        break;
+                    }
+                    let next_y = next[0].y;
+                    if next_y - last_y > size * 1.6 {
+                        break;
+                    }
+                    let next_text = join(next);
+                    let continues = title
+                        .trim_end()
+                        .ends_with([',', ';', ':', '-', '–', '—'])
+                        || next_text
+                            .chars()
+                            .find(|c| c.is_alphabetic())
+                            .is_some_and(|c| c.is_lowercase());
+                    if !continues {
+                        break;
+                    }
+                    title.push(' ');
+                    title.push_str(&next_text);
+                    last_y = next_y;
+                    gj += 1;
+                }
+            }
+            let key = plain(&title);
+            if !key.is_empty() && title.chars().count() <= 160 {
+                headings.push((key, title));
+            }
+            gi = gj;
+            continue;
+        }
+        gi += 1;
+    }
     for row in &groups {
         let nonbold_size = row
             .iter()
@@ -2071,6 +2286,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
             true
         }
     };
+    let markdown = promote_multiline_headings(&markdown, &headings);
     let lines: Vec<String> = markdown
         .split('\n')
         .map(|line| {
@@ -2163,7 +2379,7 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                     });
                 let inline = headings
                     .iter()
-                    .filter(|(key, title)| {
+                    .filter(|(_key, title)| {
                         trimmed.find(&format!("**{title}**")).is_some_and(|pos| {
                             pos > 0
                                 && trimmed[..pos].trim_end().chars().last().is_some_and(|c| {
@@ -2199,9 +2415,9 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
         })
         .flat_map(|rendered| rendered.split('\n').map(str::to_owned).collect::<Vec<_>>())
         .collect::<Vec<_>>();
-    sanitize_existing_headings(&merge_wrapped_headings(
+    sanitize_existing_headings(&merge_wrapped_headings(merge_ampersand_headings(
         merge_lowercase_heading_continuations(lines),
-    ))
+    )))
 }
 
 pub fn demote_page_headers(markdown: &str, spans: &[Span], height: f64) -> String {
@@ -2404,12 +2620,37 @@ pub fn caption_tables(spans: &[Span]) -> Vec<String> {
         if first_gap > base * 8. {
             continue;
         }
+        let mut start = start;
+        // A wrapped caption continuation line (single cell) is not the table
+        // header. Skip it when a multi-cell header row follows.
+        while start + 1 < groups.len() {
+            let cells = split_cells(&groups[start], base);
+            if cells.len() > 1 {
+                break;
+            }
+            let text = join(&groups[start]);
+            let starts_lower = text
+                .chars()
+                .find(|c| c.is_alphabetic())
+                .is_some_and(|c| c.is_lowercase());
+            if text.chars().count() > 60 || !starts_lower {
+                break;
+            }
+            if split_cells(&groups[start + 1], base).len() > 1 {
+                start += 1;
+            } else {
+                break;
+            }
+        }
         let mut end = start;
         let mut previous_y = groups[start][0].y;
         while end < groups.len() {
             let text = join(&groups[end]);
             let gap = groups[end][0].y - previous_y;
             if end > start && gap > base * 5. {
+                break;
+            }
+            if end > start && is_table_caption(&text) {
                 break;
             }
             if end > start && groups[end].len() == 1 && text.chars().count() > 60 {

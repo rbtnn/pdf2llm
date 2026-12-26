@@ -1,7 +1,8 @@
 use super::{
     document::{
         confident_spatial_table, merge_table_data, merge_wrapped_md_tables,
-        parse_markdown_tables, reconcile_tables, remove_caption_table_residue, Cell, Config,
+        parse_markdown_tables, reconcile_tables, remove_caption_table_residue,
+        trim_table_leading_prose, Cell, Config,
     },
     drawio,
     graph::{Geometry, Node},
@@ -1094,6 +1095,154 @@ fn uppercase_table_caption_is_not_a_heading() {
         &[caption, body.clone(), body],
     );
     assert!(!md.contains("# TABLE 22"), "{md}");
+}
+
+#[test]
+fn header_continuation_is_not_merged_into_numeric_data_row() {
+    let md = merge_wrapped_md_tables(
+        "| Number of | Number of |\n| --- | --- |\n| commune/ sangkat | candidates |\n| 1 | 1,652 |",
+    );
+    assert!(md.contains("| commune/ sangkat | candidates |"), "{md}");
+    assert!(md.contains("| 1 | 1,652 |"), "{md}");
+}
+
+#[test]
+fn caption_continuation_line_is_not_used_as_table_header() {
+    let mut caption = span(0, 0, 160, "Table 2. Contents of Saccharometers");
+    caption.size = 10.;
+    let mut cont = span(200, 15, 80, "concentrations.");
+    cont.size = 10.;
+    let mut h1 = span(0, 30, 60, "Saccharometer");
+    h1.size = 10.;
+    let mut h2 = span(150, 30, 60, "DI Water");
+    h2.size = 10.;
+    let mut d1 = span(0, 45, 20, "1");
+    d1.size = 10.;
+    let mut d2 = span(150, 45, 40, "8 ml");
+    d2.size = 10.;
+    let mut d3 = span(0, 60, 20, "2");
+    d3.size = 10.;
+    let mut d4 = span(150, 60, 40, "12 ml");
+    d4.size = 10.;
+    let spans = vec![caption, cont, h1, h2, d1, d2, d3, d4];
+    let tables = caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(tables[0].contains("Saccharometer"), "{}", tables[0]);
+    assert!(!tables[0].contains("concentrations"), "{}", tables[0]);
+}
+
+#[test]
+fn centered_header_cells_align_with_left_aligned_data_columns() {
+    let mut caption = span(0, 0, 160, "Table 1. Centered header");
+    caption.size = 10.;
+    let mut h1 = span(10, 20, 40, "Name");
+    h1.size = 10.;
+    let mut h2 = span(110, 20, 40, "Value");
+    h2.size = 10.;
+    let mut d1 = span(0, 35, 60, "Alpha");
+    d1.size = 10.;
+    let mut d2 = span(100, 35, 60, "10");
+    d2.size = 10.;
+    let mut d3 = span(0, 50, 60, "Beta");
+    d3.size = 10.;
+    let mut d4 = span(100, 50, 60, "20");
+    d4.size = 10.;
+    let spans = vec![caption, h1, h2, d1, d2, d3, d4];
+    let tables = caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(tables[0].contains("| Name | Value |"), "{}", tables[0]);
+}
+
+#[test]
+fn leading_prose_row_moves_out_of_markdown_table() {
+    let md = trim_table_leading_prose(
+        "| *GreenComp* consists of 12 competences | organised into the four main areas below: |\n|---|---|\n| **Area** | **Competence** |\n| one | two |",
+    );
+    assert!(md.contains("*GreenComp* consists of 12 competences organised into the four main areas below:"), "{md}");
+    assert!(md.contains("| **Area** | **Competence** |"), "{md}");
+}
+
+#[test]
+fn date_only_heading_is_demoted() {
+    let mut title = span(0, 0, 200, "Restrictions on Land Ownership");
+    title.size = 25.;
+    title.bold = true;
+    let mut date = span(0, 40, 80, "June 2023");
+    date.size = 15.;
+    let mut body = span(0, 70, 200, "The Law Library of Congress");
+    body.size = 10.5;
+    let md = annotate_headings(
+        "# Restrictions on Land Ownership\n\n### June 2023\n\nThe Law Library of Congress",
+        &[title, date, body],
+    );
+    assert!(md.contains("\nJune 2023\n"), "{md}");
+    assert!(!md.contains("### June 2023"), "{md}");
+}
+
+#[test]
+fn ampersand_joins_two_headings() {
+    let mut first = span(0, 0, 160, "WHY IT IS IMPORTANT");
+    first.size = 16.;
+    first.bold = true;
+    let mut amp = span(0, 20, 8, "&");
+    amp.size = 16.;
+    let mut second = span(0, 40, 140, "WHAT YOU CAN DO");
+    second.size = 16.;
+    second.bold = true;
+    let mut body = span(0, 70, 200, "Body text");
+    body.size = 10.;
+    let md = annotate_headings(
+        "## WHY IT IS IMPORTANT\n\n&\n\n## WHAT YOU CAN DO\n\nBody text",
+        &[first, amp, second, body.clone(), body],
+    );
+    assert!(md.contains("## WHY IT IS IMPORTANT & WHAT YOU CAN DO"), "{md}");
+}
+
+#[test]
+fn small_bold_heading_continues_across_offset_baselines() {
+    let mut left1 = span(0, 0, 200, "Left column body text that wraps");
+    left1.size = 12.;
+    let mut h1 = span(250, 2, 100, "Mitosis and");
+    h1.size = 10.;
+    h1.bold = true;
+    let mut h2 = span(250, 18, 60, "Meiosis");
+    h2.size = 10.;
+    h2.bold = true;
+    let mut left2 = span(0, 20, 220, "divided into three parts of the cycle");
+    left2.size = 12.;
+    let mut right2 = span(250, 30, 120, "Similiar processes");
+    right2.size = 10.;
+    let mut body = span(0, 50, 200, "More body text");
+    body.size = 12.;
+    let md = annotate_headings(
+        "**Mitosis and** **Meiosis**\n\nSimiliar processes\n\nMore body text",
+        &[left1, h1, h2, left2, right2, body],
+    );
+    assert!(md.contains("# Mitosis and Meiosis"), "{md}");
+}
+
+#[test]
+fn large_wrapped_heading_is_promoted_as_one_line() {
+    let mut h1 = span(0, 0, 300, "Upstage offers 3 AI packs that process unstructured information and data,");
+    h1.size = 22.;
+    let mut h2 = span(0, 30, 200, "making a tangible impact on your business");
+    h2.size = 22.;
+    let mut body1 = span(0, 60, 200, "Body text one");
+    body1.size = 11.;
+    let mut body2 = span(0, 75, 200, "Body text two");
+    body2.size = 11.;
+    let mut body3 = span(0, 90, 200, "Body text three");
+    body3.size = 11.;
+    let mut body4 = span(0, 105, 200, "Body text four");
+    body4.size = 11.;
+    let md = annotate_headings(
+        "Upstage offers 3 AI packs that process unstructured information and data,\n\nmaking a tangible impact on your business\n\nBody text one\n\nBody text two",
+        &[h1, h2, body1, body2, body3, body4],
+    );
+    assert!(
+        md.contains("# Upstage offers 3 AI packs that process unstructured information and data, making a tangible impact on your business"),
+        "{md}"
+    );
 }
 
 #[test]
