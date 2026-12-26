@@ -243,6 +243,10 @@ fn normalize_pdf_hyphenation_and_ligatures() {
         "are field office"
     );
     assert_eq!(
+        normalize_text("1\u{2212}2\u{00a0}units\u{200b}"),
+        "1-2 units"
+    );
+    assert_eq!(
         normalize_text("ar\u{00ad}\n\ne \u{00ad}symmetric"),
         "are symmetric"
     );

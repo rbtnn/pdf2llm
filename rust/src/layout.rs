@@ -1100,6 +1100,10 @@ pub fn normalize_text(text: &str) -> String {
             while chars.next_if(|c| c.is_whitespace()).is_some() {}
         }
     }
+    out = out
+        .replace('\u{2212}', "-")
+        .replace('\u{00a0}', " ")
+        .replace('\u{200b}', "");
     for (from, to) in [
         ('\u{fb00}', "ff"),
         ('\u{fb01}', "fi"),

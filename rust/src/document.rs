@@ -923,7 +923,12 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
         let (markdown, vector_used) = apply_vector_tables(&p.markdown, &vector_tables);
         p.markdown = markdown;
         p.markdown = layout::annotate_headings(&p.markdown, &p.spans);
-        p.markdown = p.markdown.replace("\\~", "~").replace("\\#", "#");
+        p.markdown = p
+            .markdown
+            .replace("\\~", "~")
+            .replace("\\#", "#")
+            .replace("\\*", "*")
+            .replace("\\_", "_");
         if cfg.tables && cfg.json {
             p.tables = if vector_used {
                 vector_tables
