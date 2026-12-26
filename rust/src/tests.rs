@@ -255,6 +255,21 @@ fn numeric_chart_labels_are_not_headings() {
 }
 
 #[test]
+fn lowercase_sentence_fragments_are_not_headings() {
+    let mut fragment = span(0, 0, 160, "continuing from the previous line");
+    fragment.size = 22.;
+    let mut title = span(0, 30, 120, "Real heading");
+    title.size = 22.;
+    title.bold = true;
+    let md = annotate_headings(
+        "continuing from the previous line\n\nReal heading",
+        &[fragment, title],
+    );
+    assert!(!md.contains("# continuing"), "{md}");
+    assert!(md.contains("# Real heading"), "{md}");
+}
+
+#[test]
 fn three_column_labels_on_a_large_title_page_are_headings() {
     let mut title = span(0, 0, 250, "Program overview");
     title.size = 22.;
