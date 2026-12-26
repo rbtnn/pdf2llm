@@ -282,13 +282,31 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
     markdown
         .split('\n')
         .map(|line| {
-            if line.trim_start().starts_with('#') {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with('#') {
                 line.to_owned()
             } else if !line.trim().is_empty() {
-                headings
+                if let Some((_, title)) = headings.iter().find(|(key, _)| *key == plain(line)) {
+                    return format!("# {title}");
+                }
+                let split = headings
                     .iter()
-                    .find(|(key, _)| *key == plain(line))
-                    .map_or_else(|| line.to_owned(), |(_, title)| format!("# {title}"))
+                    .filter(|(_, title)| {
+                        trimmed.find(title).is_some_and(|pos| {
+                            trimmed[..pos]
+                                .chars()
+                                .all(|c| c.is_whitespace() || matches!(c, '*' | '_' | '`'))
+                        })
+                    })
+                    .max_by_key(|(_, title)| title.len())
+                    .and_then(|(_, title)| {
+                        let pos = trimmed.find(title)?;
+                        let rest = trimmed[pos + title.len()..].trim_start_matches(|c: char| {
+                            c == '*' || c == '_' || c.is_whitespace()
+                        });
+                        (!rest.is_empty()).then(|| format!("# {title}\n\n{rest}"))
+                    });
+                split.unwrap_or_else(|| line.to_owned())
             } else {
                 line.to_owned()
             }
@@ -326,7 +344,24 @@ pub fn render(spans: Row) -> String {
 }
 
 pub fn normalize_text(text: &str) -> String {
-    let mut out = text.replace('\u{00ad}', "");
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c != '\u{00ad}' {
+            out.push(c);
+            continue;
+        }
+        // A soft hyphen followed by a line break is word hyphenation. Join the
+        // continuation without leaving the line break as a paragraph boundary.
+        let mut ahead = chars.clone();
+        let mut newline = false;
+        while let Some(c) = ahead.next_if(|c| c.is_whitespace()) {
+            newline |= c == '\n' || c == '\r';
+        }
+        if newline {
+            while chars.next_if(|c| c.is_whitespace()).is_some() {}
+        }
+    }
     for (from, to) in [
         ('\u{fb00}', "ff"),
         ('\u{fb01}', "fi"),

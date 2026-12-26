@@ -44,10 +44,22 @@ fn bold_markdown_lines_are_normalized_to_headings() {
 }
 
 #[test]
+fn inline_bold_heading_is_split_from_its_body() {
+    let mut heading = span(0, 0, 100, "Section heading");
+    heading.bold = true;
+    let md = annotate_headings("**Section heading** Body text", &[heading]);
+    assert_eq!(md, "# Section heading\n\nBody text");
+}
+
+#[test]
 fn normalize_pdf_hyphenation_and_ligatures() {
     assert_eq!(
         normalize_text("ar\u{00ad}e \u{fb01}eld o\u{fb03}ce"),
         "are field office"
+    );
+    assert_eq!(
+        normalize_text("ar\u{00ad}\n\ne \u{00ad}symmetric"),
+        "are symmetric"
     );
 }
 
