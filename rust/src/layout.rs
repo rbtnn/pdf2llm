@@ -1223,7 +1223,7 @@ fn multiline_header_table(header: &[Span], rows: &[&[Span]], base: f64) -> Optio
     let mut merged_starts: Vec<f64> = Vec::new();
     let mut last_label_y = f64::NEG_INFINITY;
     for y in label_ys {
-        if merged_starts.is_empty() || y - last_label_y > base * 3. {
+        if merged_starts.is_empty() || y - last_label_y > base * 2.5 {
             merged_starts.push(y);
         }
         last_label_y = y;
