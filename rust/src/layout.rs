@@ -489,7 +489,8 @@ fn numbered_heading(text: &str) -> bool {
     chars.next().is_some_and(|c| c.is_alphabetic())
 }
 fn labelled_caption(text: &str) -> bool {
-    let text = text.trim_start();
+    let text =
+        text.trim_start_matches(|c: char| matches!(c, '*' | '_' | '`' | '#') || c.is_whitespace());
     for prefix in ["Table", "Figure", "Fig."] {
         if let Some(rest) = text.strip_prefix(prefix) {
             let rest = rest.trim_start();
@@ -583,7 +584,11 @@ fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let mono = row.iter().all(|s| s.mono);
     let bold = row.iter().all(|s| s.bold);
     let text = join(row);
-    if labelled_caption(&text) || toc_entry(&text) {
+    let page_number = !text.is_empty()
+        && text
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_whitespace());
+    if labelled_caption(&text) || toc_entry(&text) || page_number {
         return None;
     }
     let numbered = numbered_heading(&text) && size >= base * 1.05;
@@ -625,7 +630,17 @@ fn append_heading_run(
         return;
     }
     let key = plain(&title);
-    if key.len() >= 2 && title.chars().count() <= 120 && !headings.iter().any(|(k, _)| *k == key) {
+    let page_number = !title.is_empty()
+        && title
+            .chars()
+            .all(|c| c.is_ascii_digit() || c.is_whitespace());
+    if !labelled_caption(&title)
+        && !toc_entry(&title)
+        && !page_number
+        && key.len() >= 2
+        && title.chars().count() <= 120
+        && !headings.iter().any(|(k, _)| *k == key)
+    {
         headings.push((key, title));
     }
 }
@@ -668,7 +683,32 @@ fn lift_table_title(markdown: &str, headings: &[(String, String)]) -> String {
     out.join("\n")
 }
 
+fn sanitize_existing_headings(markdown: &str) -> String {
+    markdown
+        .split('\n')
+        .map(|line| {
+            let trimmed = line.trim_start();
+            if !trimmed.starts_with('#') {
+                return line.to_owned();
+            }
+            let title = trimmed.trim_start_matches('#').trim_start();
+            let page_number = !title.is_empty()
+                && title
+                    .chars()
+                    .all(|c| c.is_ascii_digit() || c.is_whitespace());
+            if labelled_caption(title) || toc_entry(title) || page_number {
+                title.to_owned()
+            } else {
+                line.to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
+    let cleaned = sanitize_existing_headings(markdown);
+    let markdown = cleaned.as_str();
     let base = median(spans.iter().map(|s| s.size).collect()).max(1.);
     let groups = rows(spans.to_vec(), base);
     let mut headings: Vec<(String, String)> = groups
@@ -743,7 +783,16 @@ pub fn annotate_headings(markdown: &str, spans: &[Span]) -> String {
                 content_lines += 1;
             }
             if trimmed.starts_with('#') {
-                line.to_owned()
+                let title = trimmed.trim_start_matches('#').trim_start();
+                let page_number = !title.is_empty()
+                    && title
+                        .chars()
+                        .all(|c| c.is_ascii_digit() || c.is_whitespace());
+                if labelled_caption(title) || toc_entry(title) || page_number {
+                    title.to_owned()
+                } else {
+                    line.to_owned()
+                }
             } else if !line.trim().is_empty() {
                 if content_lines == 1
                     && only_emphasis(trimmed)

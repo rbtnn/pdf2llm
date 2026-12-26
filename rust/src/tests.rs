@@ -32,6 +32,17 @@ fn table_caption_allows_column_anchors_with_empty_cells() {
 }
 
 #[test]
+fn caption_and_page_number_headings_are_demoted() {
+    let md = annotate_headings(
+        "# Figure 6.1.1: Survey results\n\n# 23\n\n# Real heading\n\nBody",
+        &[],
+    );
+    assert!(!md.contains("# Figure 6.1.1"));
+    assert!(!md.contains("# 23"));
+    assert!(md.contains("# Real heading"), "{md}");
+}
+
+#[test]
 fn numbered_heading_is_detected_without_a_font_size_jump() {
     let mut heading = span(0, 0, 100, "3. RECOLLECTION OF NATIONAL INITIATIVES");
     heading.size = 12.;
