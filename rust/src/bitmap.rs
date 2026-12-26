@@ -360,12 +360,21 @@ pub fn icons_with_captions(im: &RgbImage, labels: &[crate::layout::Span]) -> Vec
         {
             continue;
         }
-        if let Some(n) = match_icon(im, [l, t, r, b], labels) {
+        let tile = [l, t, r, b];
+        if let Some(n) =
+            match_icon(im, tile, labels).or_else(|| crate::variants::classify(im, tile))
+        {
             result.push(n);
         }
         attempts += 1;
         if attempts >= 400 {
             break;
+        }
+    }
+    // A compact standalone icon may consist of several disconnected strokes.
+    if result.is_empty() && w.max(h) <= 320 && w.min(h) >= 24 && w.max(h) <= 2 * w.min(h) {
+        if let Some(icon) = crate::variants::classify(im, [0, 0, w, h]) {
+            result.push(icon);
         }
     }
     result

@@ -11,6 +11,7 @@ mod ocr;
 mod strips;
 #[cfg(test)]
 mod tests;
+mod variants;
 mod wires;
 
 use document::{Config, Kind};

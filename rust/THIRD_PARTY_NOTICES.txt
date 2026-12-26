@@ -16,6 +16,15 @@ Numeric features of service icons are used for similarity matching. No
 original icon images are shipped. AWS names and marks belong to Amazon.com,
 Inc. or its affiliates. This project is independent of AWS.
 
+Additional alternate icon features are derived from:
+- draw.io AWS3/AWS4 stencils, © JGraph Holdings Ltd and contributors.
+  https://github.com/jgraph/drawio (Apache-2.0; see rust/models/VARIANTS.md
+  for the upstream icon/stencil license restriction).
+- SVG Logos by Gil Barbara and contributors, via Iconify, CC0-1.0.
+  https://github.com/gilbarbara/logos
+No source images from these collections are shipped, and no endorsement by
+their authors or trademark owners is implied.
+
 The following inventory covers the Windows GNU and Linux GNU targets,
 including build dependencies. Identical license texts are grouped.
 
