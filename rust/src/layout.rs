@@ -243,7 +243,7 @@ fn heading_level(row: &[Span], base: f64) -> Option<u8> {
     let mono = row.iter().all(|s| s.mono);
     let bold = row.iter().all(|s| s.bold);
     if mono
-        || row.len() > 5
+        || row.len() > 12
         || join(row).chars().count() > 120
         || (size < base * 1.25 && !(size >= base * 0.98 && bold))
     {

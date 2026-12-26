@@ -25,6 +25,22 @@ fn body_size_bold_line_is_a_heading() {
 }
 
 #[test]
+fn heading_may_span_many_word_runs() {
+    let mut words = Vec::new();
+    for (i, word) in ["Seven", "word", "heading", "with", "separate", "runs"]
+        .into_iter()
+        .enumerate()
+    {
+        let mut item = span((i * 15) as u32, 0, 12, word);
+        item.bold = true;
+        words.push(item);
+    }
+    words.push(span(0, 15, 100, "Body text"));
+    let md = render(words);
+    assert!(md.starts_with("### Seven word heading with separate runs\n\nBody text"));
+}
+
+#[test]
 fn heading_does_not_absorb_the_next_baseline() {
     let mut heading = span(0, 0, 100, "Heading");
     heading.bold = true;
