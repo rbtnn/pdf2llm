@@ -9,7 +9,7 @@ use super::{
     layout::{
         above_caption_tables, annotate_headings, caption_tables, column_heading_with_continuations,
         demote_page_headers, merge_lowercase_heading_continuations, merge_wrapped_headings,
-        normalize_text, promote_pair_chart_headings, render, vertical_page, Span,
+        normalize_text, promote_pair_chart_headings, render, reorder_columns, vertical_page, Span,
     },
 };
 fn span(x: u32, y: u32, w: u32, s: &str) -> Span {
@@ -1243,6 +1243,216 @@ fn large_wrapped_heading_is_promoted_as_one_line() {
         md.contains("# Upstage offers 3 AI packs that process unstructured information and data, making a tangible impact on your business"),
         "{md}"
     );
+}
+
+#[test]
+fn two_row_wide_table_above_caption_is_recovered() {
+    let mut header = Vec::new();
+    for (i, text) in ["ARC", "HellaSwag", "MMLU", "TruthfulQA", "Winogrande", "GSM8K"]
+        .iter()
+        .enumerate()
+    {
+        let mut s = span((i * 35) as u32, 0, 30, text);
+        s.size = 8.;
+        header.push(s);
+    }
+    let mut data = Vec::new();
+    for (i, text) in ["0.06", "N/A", "0.15", "0.28", "N/A", "0.70"]
+        .iter()
+        .enumerate()
+    {
+        let mut s = span((i * 35) as u32, 14, 25, text);
+        s.size = 8.;
+        data.push(s);
+    }
+    let mut caption = span(0, 40, 300, "Table 9: Data contamination test results");
+    caption.size = 10.;
+    let mut spans = header;
+    spans.extend(data);
+    spans.push(caption);
+    let tables = above_caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    assert!(tables[0].0.contains("| ARC | HellaSwag | MMLU | TruthfulQA | Winogrande | GSM8K |"), "{}", tables[0].0);
+    assert!(tables[0].0.contains("| 0.06 | N/A | 0.15 | 0.28 | N/A | 0.70 |"), "{}", tables[0].0);
+}
+
+#[test]
+fn right_aligned_numeric_column_does_not_split_into_two_columns() {
+    let mut caption = span(0, 0, 200, "Table: Accredited observers");
+    caption.size = 9.;
+    let mut header = vec![
+        span(0, 20, 20, "No."),
+        span(30, 20, 80, "Name of organization"),
+        span(260, 20, 80, "Number of observers"),
+    ];
+    for s in &mut header {
+        s.size = 9.;
+    }
+    let mut spans = vec![caption];
+    spans.extend(header);
+    let names = ["Alpha Organization", "Beta Organization", "Gamma Organization"];
+    let values = ["17,266", "9,835", "711"];
+    for (i, (name, value)) in names.iter().zip(values).enumerate() {
+        let y = 35 + i as u32 * 15;
+        let mut a = span(0, y, 12, &format!("{}", i + 1));
+        let mut b = span(30, y, 120, name);
+        let mut c = span(260 + (3 - value.len() as u32) * 2, y, 40, value);
+        a.size = 9.;
+        b.size = 9.;
+        c.size = 9.;
+        spans.extend([a, b, c]);
+    }
+    let tables = caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    let lines: Vec<&str> = tables[0].lines().collect();
+    assert!(lines[0].contains("| No. | Name of organization | Number of observers |"), "{}", tables[0]);
+    for line in &lines {
+        assert_eq!(line.matches('|').count(), 4, "{line}");
+    }
+}
+
+#[test]
+fn multi_level_centered_header_uses_data_columns() {
+    let mut spans = Vec::new();
+    let mut top = span(300, 0, 80, "Training Datasets");
+    top.size = 8.;
+    spans.push(top);
+    let mut h2 = vec![
+        span(100, 12, 50, "Properties"),
+        span(210, 12, 50, "Instruction"),
+        span(390, 12, 50, "Alignment"),
+    ];
+    for s in &mut h2 {
+        s.size = 8.;
+    }
+    spans.extend(h2);
+    let names = ["Alpaca-GPT4", "OpenOrca", "Synth. Math-Instruct", "Orca DPO Pairs", "Ultrafeedback Cleaned", "Synth. Math-Alignment"];
+    let data_x = [180u32, 220, 275, 335, 400, 475];
+    let data_w = [20u32, 25, 25, 25, 25, 25];
+    for (name, (x, w)) in names.iter().zip(data_x.iter().zip(data_w)) {
+        let center = x + w / 2;
+        let nw = (name.len() as u32 * 4).min(70);
+        let nx = center.saturating_sub(nw / 2);
+        let mut s = span(nx, 26, nw, name);
+        s.size = 8.;
+        spans.push(s);
+    }
+    let rows = [
+        ("Total # Samples", ["52K", "2.91M", "126K", "12.9K", "60.8K", "126K"]),
+        ("Maximum # Samples Used", ["52K", "100K", "52K", "12.9K", "60.8K", "20.1K"]),
+        ("Open Source", ["O", "O", "X", "O", "O", "X"]),
+    ];
+    for (ri, (label, values)) in rows.iter().enumerate() {
+        let y = 40 + ri as u32 * 12;
+        let mut l = span(85, y, 80, label);
+        l.size = 8.;
+        spans.push(l);
+        for (value, (x, w)) in values.iter().zip(data_x.iter().zip(data_w)) {
+            let mut v = span(*x, y, w, value);
+            v.size = 8.;
+            spans.push(v);
+        }
+    }
+    let mut caption = span(0, 90, 300, "Table 1: Training datasets");
+    caption.size = 10.;
+    spans.push(caption);
+    let tables = above_caption_tables(&spans);
+    assert_eq!(tables.len(), 1, "{tables:?}");
+    let table = &tables[0].0;
+    assert!(table.contains("Alpaca-GPT4"), "{table}");
+    assert!(table.contains("OpenOrca"), "{table}");
+    assert!(table.contains("Total # Samples"), "{table}");
+    assert!(table.lines().all(|line| line.matches('|').count() == 8), "{table}");
+}
+
+#[test]
+fn spaced_toc_dot_leaders_are_joined() {
+    assert_eq!(normalize_text("Chapter 1 . . . . . . . 5"), "Chapter 1 ....... 5");
+    assert_eq!(normalize_text("Sentence. Next"), "Sentence. Next");
+}
+
+#[test]
+fn two_column_blocks_are_reordered_left_to_right() {
+    let mut spans = Vec::new();
+    for i in 0..6 {
+        let mut l = span(20, (i * 15) as u32, 120, &format!("Left paragraph line {i}"));
+        l.size = 10.;
+        let mut r = span(300, (i * 15) as u32, 120, &format!("Right paragraph line {i}"));
+        r.size = 10.;
+        spans.push(l);
+        spans.push(r);
+    }
+    let markdown = "Right paragraph line 0\n\nLeft paragraph line 0\n\nRight paragraph line 1\n\nLeft paragraph line 1";
+    let out = reorder_columns(markdown, &spans, 500.);
+    assert!(
+        out.find("Left paragraph line 0").unwrap() < out.find("Right paragraph line 0").unwrap(),
+        "{out}"
+    );
+}
+
+#[test]
+fn superscript_suffix_joins_heading() {
+    let mut head = span(100, 30, 60, "SOTA");
+    head.size = 23.;
+    let mut sup = span(162, 24, 8, "2");
+    sup.size = 9.;
+    let mut body = span(100, 60, 200, "Body text");
+    body.size = 10.;
+    let md = annotate_headings("# SOTA\n\nBody text", &[head, sup, body.clone(), body]);
+    assert!(md.starts_with("# SOTA 2"), "{md}");
+}
+
+#[test]
+fn standalone_section_number_joins_title() {
+    let mut number = span(140, 20, 20, "4");
+    number.size = 24.8;
+    number.bold = true;
+    let mut title = span(140, 50, 120, "Basis Fields");
+    title.size = 17.2;
+    title.bold = true;
+    let mut body = span(140, 80, 200, "Body text");
+    body.size = 10.9;
+    let md = annotate_headings("## Basis Fields\n\nBody text", &[number, title, body.clone(), body]);
+    assert!(md.starts_with("## 4 Basis Fields"), "{md}");
+}
+
+#[test]
+fn table_caption_continuation_is_not_a_heading() {
+    let mut caption = span(60, 20, 300, "Table 1: Percentage of Government Positions Held by Women During the");
+    caption.size = 10.;
+    caption.bold = true;
+    let mut cont = span(45, 32, 200, "Presidencies of Corazon Aquino and Fidel Ramos");
+    cont.size = 10.;
+    cont.bold = true;
+    let mut body = span(60, 60, 200, "Body text");
+    body.size = 9.;
+    let md = annotate_headings(
+        "Table 1: Percentage of Government Positions Held by Women During the\n\n## Presidencies of Corazon Aquino and Fidel Ramos\n\nBody text",
+        &[caption, cont, body.clone(), body],
+    );
+    assert!(!md.contains("# Presidencies"), "{md}");
+}
+
+#[test]
+fn top_page_header_with_page_number_is_demoted_but_plain_title_is_kept() {
+    let mut header = span(90, 75, 150, "Chapter 3. Numerical differentiation");
+    header.size = 10.;
+    let mut pageno = span(500, 75, 10, "35");
+    pageno.size = 10.;
+    let mut heading = span(90, 200, 120, "3.7.3 Formulae");
+    heading.size = 14.;
+    let md = demote_page_headers(
+        "# Chapter 3. Numerical differentiation\n\n# 3.7.3 Formulae",
+        &[header, pageno, heading.clone(), heading],
+        842.,
+    );
+    assert!(!md.contains("# Chapter 3"), "{md}");
+    let mut title = span(60, 65, 150, "Field Guide 60");
+    title.size = 10.;
+    let mut body = span(60, 100, 200, "Body text");
+    body.size = 10.;
+    let md2 = demote_page_headers("# Field Guide 60\n\n# 1. Scope", &[title, body], 842.);
+    assert!(md2.contains("# Field Guide 60"), "{md2}");
 }
 
 #[test]

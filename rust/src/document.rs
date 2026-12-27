@@ -960,6 +960,39 @@ fn apply_above_caption_tables(markdown: &str, tables: &[(String, String)]) -> St
         {
             continue;
         }
+        let cells = md_candidate_cells(candidate);
+        if cells.is_empty() {
+            continue;
+        }
+        let blocks = md_table_blocks(&text);
+        if let Some((start, end, existing, _)) = blocks
+            .iter()
+            .max_by_key(|(_, _, existing, _)| overlap_count(existing, &cells))
+        {
+            if cells.len() > existing.len() && overlap_count(existing, &cells) > 0 {
+                let lines: Vec<&str> = text.split('\n').collect();
+                let keys = md_candidate_keys(candidate);
+                let mut merged: Vec<String> = Vec::new();
+                for (i, line) in lines.iter().enumerate() {
+                    if i == *start {
+                        merged.extend(candidate.lines().map(str::to_owned));
+                        continue;
+                    }
+                    if i >= *start && i < *end {
+                        continue;
+                    }
+                    let key = layout::plain(line);
+                    if !key.is_empty()
+                        && (keys.binary_search(&key).is_ok() || segmented_by_keys(&key, &keys))
+                    {
+                        continue;
+                    }
+                    merged.push((*line).to_owned());
+                }
+                text = remove_caption_table_residue(&merged.join("\n"), candidate);
+                continue;
+            }
+        }
         let needle: String = layout::plain(caption).chars().take(48).collect();
         if needle.is_empty() {
             continue;
@@ -1618,6 +1651,7 @@ fn pdf(path: &Path, cfg: &Config, report: &mut Report) -> Result<()> {
                 .trim()
                 .to_owned();
             p.markdown = layout::normalize_text(&p.markdown);
+            p.markdown = layout::reorder_columns(&p.markdown, &p.spans, width);
         }
         let vector_tables = if cfg.tables && !vertical_page {
             crate::tables::extract(&doc, index, y1 as f64, &p.spans)
