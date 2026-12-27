@@ -16,7 +16,9 @@
     "bench:general": "python3 bench/general.py",
     "bench:synth": "python3 bench/synthetic/evaluate.py",
     "bench:synth:compare": "python3 bench/synthetic/compare.py",
-    "test:bench": "python3 -m unittest discover -s bench -p 'test_general.py' && python3 -m unittest discover -s bench/synthetic -p 'test_*.py'"
+    "test:bench": "python3 -m unittest discover -s bench -p 'test_general.py' && python3 -m unittest discover -s bench/synthetic -p 'test_*.py' && python3 -m unittest discover -s bench/aws -p 'test_*.py'",
+    "bench:aws": "python3 bench/aws/evaluate.py",
+    "bench:aws:compare": "python3 bench/aws/compare.py"
   },
   "dependencies": {
     "@tesseract.js-data/eng": "1.0.0",

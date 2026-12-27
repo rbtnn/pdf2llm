@@ -1,6 +1,6 @@
 # PDF 200文書のベンチマーク
 
-開発用の[合成PDFレイアウト評価](synthetic/README.md)を別に用意しています。合成コーパスはv3（1,350件）とv4（2,550件、複数ページ・追加カテゴリを含む）で、生成PDFと正解データはリポジトリに含めません。
+開発用の[合成PDFレイアウト評価](synthetic/README.md)を別に用意しています。合成コーパスはv3（1,350件）とv4（2,550件、複数ページ・追加カテゴリを含む）で、生成PDFと正解データはリポジトリに含めません。AWS構成図専用の[AWS Diagram Benchmark v1](aws/README.md)（600件、draw.io/PDF/PNG/JPEG）も追加しています。
 
 ## 現行の回帰ゲート
 
@@ -24,6 +24,15 @@ npm run bench:synth -- \
   --work /tmp/p2l-synthetic-pred \
   --out /tmp/p2l-synthetic-result.json
 npm run bench:synth:compare -- bench/synthetic/baseline.json /tmp/p2l-synthetic-result.json
+```
+
+AWS構成図ベンチマークは次のように実行します。
+
+```sh
+node bench/aws/generate.mjs --out bench/aws/data
+python3 bench/aws/evaluate.py --cli rust/target/release/pdf2llm \
+  --data bench/aws/data --work /tmp/aws-bench-work --out /tmp/aws-bench-result.json
+python3 bench/aws/compare.py bench/aws/baseline.json /tmp/aws-bench-result.json
 ```
 
 この節より下の表は、v0.2.0時点の比較記録です。最新値は[quality-roadmap.md](../docs/plans/quality-roadmap.md)を参照してください。
